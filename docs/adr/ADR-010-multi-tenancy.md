@@ -11,6 +11,8 @@ The team wants CRMAI offered as a service that many companies use from one deplo
 
 Shared database, shared schema, row-level tenancy by `organization_id`.
 
+> Since [ADR-012](ADR-012-database-per-service.md), each service has its own database. Row-level tenancy by `organization_id` still applies inside every one of them.
+
 - New table `organizations (id, name, industry, plan, widget_key unique, timezone, product_label, created_at)`.
 - New table `memberships (user_id, organization_id, role_id)`, unique per (user, organization). A user's role is **per workspace**; `users.role_id` becomes the default only.
 - Add `organization_id uuid not null` (FK, indexed) to: customers, customer_contacts, leads, conversations, messages, customer_interactions, follow_ups, tasks, ai_actions, escalations, knowledge_documents, knowledge_chunks, notifications, audit_logs. Extend the existing partial unique indexes with `organization_id`.

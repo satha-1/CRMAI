@@ -1,3 +1,4 @@
+import ipaddress
 import uuid
 from collections.abc import Iterator
 
@@ -28,6 +29,16 @@ def get_current_user(request: Request, db: Session = Depends(get_db)) -> User:
     except ValueError:
         raise AppError(401, "AUTH_INVALID", "Please sign in") from None
     user = user_repository.get_by_id(db, user_id)
-    if user is None or not user.can_sign_in:
+    if user is None or not user.is_active:
         raise AppError(401, "AUTH_INVALID", "Please sign in")
     return user
+
+
+def client_ip(request: Request) -> str | None:
+    # Kong is the only way in, and it puts the caller's address first in X-Forwarded-For.
+    forwarded = request.headers.get("x-forwarded-for", "").split(",")[0].strip()
+    candidate = forwarded or (request.client.host if request.client else "")
+    try:
+        return str(ipaddress.ip_address(candidate))
+    except ValueError:
+        return None

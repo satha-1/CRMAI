@@ -14,6 +14,8 @@ class Settings(BaseSettings):
     jwt_issuer: str = "crmai-auth"
     access_token_ttl_seconds: int = 900
     refresh_token_ttl_days: int = 7
+    # Owns companies, memberships, roles and permissions (ADR-012).
+    business_service_url: str = "http://business-service:8000"
 
 
 @lru_cache

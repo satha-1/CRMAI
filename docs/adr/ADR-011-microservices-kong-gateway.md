@@ -19,9 +19,9 @@ Reason for the change: the team decided on 2026-12-03 to build the system as mic
 - `auth-service` owns accounts, passwords, tokens, and `/api/v1/auth/*`. No other service touches passwords.
 - Authentication is built in-house in `auth-service`. The team does not use Keycloak or another external identity provider.
 - `business-service` owns company data, and so far serves `/api/v1/users` and `/api/v1/organizations`. To create a login account it calls `POST /internal/accounts` on `auth-service`, a route Kong does not expose.
-- Both services use the shared `crmai` database for now, and `auth-service` runs all its migrations.
+- Each service has its own database and login, and runs its own migrations ([ADR-012](ADR-012-database-per-service.md)). Companies, memberships, roles and permissions belong to `business-service`.
 - Access tokens use RS256, not the HS256 in the earlier security design. Only `auth-service` has the private key, so a service that only verifies tokens cannot create them.
-- Kong's JWT plugin rejects missing and forged tokens. Each service verifies the token again and checks expiry, because only the service can return the `AUTH_EXPIRED` error that tells clients to refresh.
+- Kong's JWT plugin rejects missing, forged and expired tokens. Its expired-token body is `{"exp": "token expired"}`, which the frontend treats like `AUTH_EXPIRED`. Each service verifies the token again and checks expiry, so a request that skips Kong is still refused.
 - `auth-service` loads permissions from the database on each request.
 
 ## Service boundaries
@@ -49,13 +49,13 @@ These are added only when a sprint needs them: commerce, cases, marketing, workf
 
 ## Open questions
 
-Question 1 and question 6 are answered by the plan above. The others must be answered before the planned services are built.
+Questions 1, 2, 5 and 6 are answered. The others must be answered before the planned services are built.
 
 1. **Service boundaries.** Answered: see [Service boundaries](#service-boundaries).
-2. **Database ownership.** One shared PostgreSQL database, or one per service. ADR-010 assumes one shared database and schema. `auth-service` and `business-service` both use the `crmai` database, and this gets harder to change as services are added.
+2. **Database ownership.** Answered by [ADR-012](ADR-012-database-per-service.md): one database per service.
 3. **Transactions.** ADR-001 kept customer, lead, and message writes in one transaction with the audit row. Decide how this holds if those tables end up in different services.
 4. **Agent tool calls.** The AI agent calls CRM services in-process through the tool executor, and channel adapters call the router in-process. Decide how these calls work over the network, and what happens when one fails during an agent turn.
-5. **Permission checks in other services.** ADR-007 loads RBAC permissions from the database on every request, and ADR-010 resolves the membership from `X-Organization-Id`. `auth-service` owns those tables, so decide how other services read them: a shared database, or a call to `auth-service`.
+5. **Permission checks in other services.** Answered by [ADR-012](ADR-012-database-per-service.md): `business-service` owns memberships, roles and permissions, and other services ask it over internal HTTP.
 6. **Background work.** Answered: `notification-service` owns the follow-up scanner, which ADR-001 ran inside the API process, and the overdue escalation check.
 7. **Rate limits.** ADR-007 and the security design use in-memory limits for one process. Decide whether they stay in the services or move to Kong.
 

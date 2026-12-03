@@ -77,3 +77,20 @@ class OrganizationOut(BaseModel):
     product_label: str
     created_at: datetime
     channels: list[ChannelOut]
+
+
+class MembershipOut(BaseModel):
+    organization: OrganizationOut
+    role: str
+
+
+class AccessOut(BaseModel):
+    role: str | None
+    permissions: list[str]
+    memberships: list[MembershipOut]
+
+
+class WorkspaceIn(BaseModel):
+    user_id: uuid.UUID
+    name: Annotated[str, StringConstraints(strip_whitespace=True, min_length=2, max_length=120)]
+    industry: Annotated[str, StringConstraints(strip_whitespace=True, max_length=120)] = "General"

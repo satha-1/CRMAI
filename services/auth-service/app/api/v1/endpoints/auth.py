@@ -1,8 +1,8 @@
-from fastapi import APIRouter, Depends, status
+from fastapi import APIRouter, Depends, Request, status
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
-from app.api.deps import get_current_user, get_db
+from app.api.deps import client_ip, get_current_user, get_db
 from app.models import User
 from app.schemas.auth import LoginIn, RefreshIn, TokenOut
 from app.services import auth_service
@@ -17,8 +17,8 @@ def health(db: Session = Depends(get_db)):
 
 
 @router.post("/login", response_model=TokenOut)
-def login(body: LoginIn, db: Session = Depends(get_db)):
-    return auth_service.login(db, body.email, body.password)
+def login(body: LoginIn, request: Request, db: Session = Depends(get_db)):
+    return auth_service.login(db, body.email, body.password, client_ip(request))
 
 
 @router.post("/refresh", response_model=TokenOut)
@@ -27,5 +27,5 @@ def refresh(body: RefreshIn, db: Session = Depends(get_db)):
 
 
 @router.post("/logout", status_code=status.HTTP_204_NO_CONTENT)
-def logout(body: RefreshIn, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
-    auth_service.logout(db, user, body.refresh_token)
+def logout(body: RefreshIn, request: Request, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    auth_service.logout(db, user, body.refresh_token, client_ip(request))

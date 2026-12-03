@@ -67,14 +67,14 @@ curl http://localhost:8080/api/v1/auth/me -H 'Authorization: Bearer PASTE_ACCESS
 ## How tokens are checked
 
 1. `auth-service` signs access tokens with the private key. Only this container has that key.
-2. Kong checks the signature with the public key, and rejects missing or forged tokens before they reach a service.
-3. The service checks the token again, including expiry. An expired token returns `AUTH_EXPIRED`, and the frontend then refreshes it automatically.
+2. Kong checks the signature with the public key and the expiry, and rejects missing, forged and expired tokens before they reach a service. An expired token gets `401 {"exp": "token expired"}`, which the frontend treats like `AUTH_EXPIRED` and refreshes automatically.
+3. The service checks the token again, including expiry, so a request that skips Kong is still refused. It returns `AUTH_EXPIRED` for an expired token.
 
 Any route under `/api/v1/auth` needs a token unless it is listed in `auth-public-routes` in `gateway/kong.yml`.
 
 ## Run the tests
 
-The tests use a separate `crmai_test` database, which they drop and recreate on each run.
+Each service's tests use their own database, `auth_test` or `business_test`, which they drop and recreate on each run.
 
 ```bash
 docker compose run --rm --build auth-service-test
@@ -88,13 +88,15 @@ docker compose run --rm --build business-service-test
 
 The frontend uses its mock API by default. To use Kong, set `VITE_USE_MOCK=false` in `frontend/.env`. Vite then proxies `/api` to Kong on port 8080.
 
-Sign up, login, reload, and sign out work. Other pages show errors until their services exist, because routes such as `/notifications` and `/organizations/current` return 404.
+Sign up, login, reload, sign out, staff and workspace settings work. Other pages show errors until their services exist, because routes such as `/notifications` return 404.
+
+To create one demo user per role, start the stack and run `python3 scripts/seed-dev-users.py`. The password is `password123`.
 
 The folder path must not contain a backslash. Node cannot load Vite from a path such as `Software Project\/CRMAI`, so `npm run dev` fails there with `ERR_INVALID_MODULE_SPECIFIER`.
 
 ## Add a new service
 
-The example below adds a `crm` service for `/api/v1/customers`. First read the open questions in [ADR-011](../adr/ADR-011-microservices-kong-gateway.md).
+The example below adds a `crm` service for `/api/v1/customers`. First read [ADR-011](../adr/ADR-011-microservices-kong-gateway.md) and [ADR-012](../adr/ADR-012-database-per-service.md): the service gets its own database and login, and never reads another service's database.
 
 1. Create `services/crm`, and serve the routes under their full path, such as `/api/v1/customers`.
 2. Add the service to `docker-compose.yml`. Do not publish a port, because clients must go through Kong. Give it `jwt_public_key` only, never the private key:
@@ -121,11 +123,12 @@ The example below adds a `crm` service for `/api/v1/customers`. First read the o
            - name: jwt
              config:
                uri_param_names: []
-               claims_to_verify: []
+               claims_to_verify: [exp]
    ```
 
-4. In the service, verify every token, including expiry, the same way as `app/core/security.py`. Kong does not check expiry.
-5. Apply the change:
+4. In the service, verify every token again, including expiry, the same way as `app/core/security.py`.
+5. Give it a database: add a `create crm_svc crm_db "$CRM_DB_PASSWORD"` line to `postgres/init/01-service-databases.sh`, the password to `scripts/setup-dev.sh` and the `postgres` environment, and run the init script once on an existing volume (see the comment at the top of the script).
+6. Apply the change:
 
    ```bash
    docker compose up -d --build --wait

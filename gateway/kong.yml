@@ -43,10 +43,9 @@ services:
             config:
               # The token goes in the Authorization header only, never in the URL.
               uri_param_names: []
-              # Expiry is left to the service, which returns the AUTH_EXPIRED error that tells
-              # clients to refresh. Kong's own expiry response does not have that code.
-              # So every service behind this plugin must check expiry.
-              claims_to_verify: []
+              # Kong rejects expired tokens with 401 {"exp": "token expired"}. The frontend treats that
+              # body like AUTH_EXPIRED and refreshes. Services still check expiry themselves.
+              claims_to_verify: [exp]
 
   - name: business-service
     url: http://business-service:8000
@@ -60,4 +59,4 @@ services:
           - name: jwt
             config:
               uri_param_names: []
-              claims_to_verify: []
+              claims_to_verify: [exp]

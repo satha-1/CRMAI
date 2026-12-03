@@ -59,7 +59,7 @@ The access token is sent as `Authorization: Bearer`. It is not placed in a query
 
 Clock skew allowance is 30 seconds. Algorithms other than RS256 are rejected.
 
-Kong checks the signature and issuer. Each service must also verify the token itself, including expiry, because Kong leaves expiry to the service so that clients get `AUTH_EXPIRED`.
+Kong checks the signature, issuer and expiry. It answers an expired token with `401 {"exp": "token expired"}`, which the frontend treats like `AUTH_EXPIRED`. Each service also verifies the token itself, including expiry, so a request that skips Kong is still refused. Kong has no clock-skew allowance, so a token is refused there exactly at `exp`.
 
 The RSA key pair is 2048 bits, different in each environment, and never committed. `scripts/setup-dev.sh` creates a local pair in `secrets/`.
 

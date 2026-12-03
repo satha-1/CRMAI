@@ -63,6 +63,10 @@ async function raw<T>(method: Method, path: string, body?: unknown): Promise<T> 
   if (res.status === 204) return undefined as T;
   const json = await res.json().catch(() => null);
   if (!res.ok) {
+    // Kong rejects an expired token before it reaches a service, with its own body (gateway/kong.yml).
+    if (res.status === 401 && (json as { exp?: string } | null)?.exp === 'token expired') {
+      throw new ApiError(401, 'AUTH_EXPIRED', 'Session expired');
+    }
     const e = (json as ApiErrorBody | null)?.error;
     throw new ApiError(res.status, e?.code ?? 'INTERNAL', e?.message ?? `Request failed (${res.status})`, e?.details);
   }
