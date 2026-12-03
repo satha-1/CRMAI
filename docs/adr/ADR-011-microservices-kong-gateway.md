@@ -1,13 +1,13 @@
 # ADR-011: Microservices behind a Kong API gateway
 
-**Status:** Proposed  
-**Supersedes:** [ADR-001](ADR-001-architecture-style.md), once accepted
+**Status:** Accepted, 2026-12-03  
+**Supersedes:** [ADR-001](ADR-001-architecture-style.md)
 
 ## Context
 
 ADR-001 chose a modular monolith and rejected microservices. The project is now moving to microservices, with Kong as the single entry point for the API. `gateway/` and `services/auth-service/` already exist in the repository. The guide is [API-GATEWAY.md](../deployment/API-GATEWAY.md).
 
-Reason for the change: _team to fill in before accepting this ADR. ADR-001 rejected this style because of network failures and the cost of running several deployables, so the reason should say what has changed._
+Reason for the change: the team decided on 2026-12-03 to build the system as microservices. _Team to add what has changed since ADR-001, which rejected this style because of network failures and the cost of running several deployables._
 
 ## Decision
 
@@ -17,6 +17,7 @@ Reason for the change: _team to fill in before accepting this ADR. ADR-001 rejec
 - Each service lives in `services/<name>/` and runs under Docker Compose. Services use FastAPI and Python, as ADR-003 expects for the backend.
 - Kong adds `X-Request-ID` to every request, which provides the `request_id` that the observability design requires.
 - `auth-service` owns accounts, passwords, tokens, and `/api/v1/auth/*`. No other service touches passwords.
+- Authentication is built in-house in `auth-service`. The team does not use Keycloak or another external identity provider.
 - `business-service` owns company data, and so far serves `/api/v1/users` and `/api/v1/organizations`. To create a login account it calls `POST /internal/accounts` on `auth-service`, a route Kong does not expose.
 - Both services use the shared `crmai` database for now, and `auth-service` runs all its migrations.
 - Access tokens use RS256, not the HS256 in the earlier security design. Only `auth-service` has the private key, so a service that only verifies tokens cannot create them.
@@ -79,6 +80,8 @@ These still describe the modular monolith:
 - [ARCHITECTURE-REVIEW.md](../ARCHITECTURE-REVIEW.md): the list of things that should stay out of the design
 - [NFR.md](../requirements/NFR.md): the scaling note
 - [ADR-009](ADR-009-deployment.md): "one API replica" and the Compose contents
+
+The C4 diagrams for this architecture are in [C4-DIAGRAMS.md](../architecture/C4-DIAGRAMS.md).
 - [DEPLOYMENT-ARCHITECTURE.md](../deployment/DEPLOYMENT-ARCHITECTURE.md): the container list
 - [LLD.md](../architecture/LLD.md): after the open questions are answered
 - [COMPONENT-MATRIX.md](../architecture/COMPONENT-MATRIX.md): which service each component belongs to

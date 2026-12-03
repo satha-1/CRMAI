@@ -1,6 +1,6 @@
 # ADR-001 Architecture Style
 
-**Status:** To be superseded by [ADR-011](ADR-011-microservices-kong-gateway.md), which is proposed and not yet accepted.
+**Status:** Superseded by [ADR-011](ADR-011-microservices-kong-gateway.md) on 2026-12-03.
 
 ## Context
 
