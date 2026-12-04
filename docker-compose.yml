@@ -27,9 +27,10 @@ services:
     build: ./services/auth-service
     restart: unless-stopped
     environment:
-      DATABASE_URL: postgresql+psycopg://crmai:${POSTGRES_PASSWORD:?Run scripts/setup-dev.sh first}@postgres:5432/crmai
+      DATABASE_URL: postgresql+psycopg://auth_svc:${AUTH_DB_PASSWORD:?Run scripts/setup-dev.sh first}@postgres:5432/auth_db
       JWT_PRIVATE_KEY_PATH: /run/secrets/jwt_private_key
       JWT_PUBLIC_KEY_PATH: /run/secrets/jwt_public_key
+      BUSINESS_SERVICE_URL: http://business-service:8000
     # Only this service gets the private key, so only this service can create tokens.
     secrets:
       - jwt_private_key
@@ -52,8 +53,12 @@ services:
       POSTGRES_USER: crmai
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Run scripts/setup-dev.sh first}
       POSTGRES_DB: crmai
+      # Each service gets its own database and login (ADR-012). See postgres/init.
+      AUTH_DB_PASSWORD: ${AUTH_DB_PASSWORD:?Run scripts/setup-dev.sh first}
+      BUSINESS_DB_PASSWORD: ${BUSINESS_DB_PASSWORD:?Run scripts/setup-dev.sh first}
     volumes:
       - postgres-data:/var/lib/postgresql/data
+      - ./postgres/init:/docker-entrypoint-initdb.d:ro
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U crmai -d crmai"]
       interval: 5s
@@ -65,15 +70,15 @@ services:
     build: ./services/business-service
     restart: unless-stopped
     environment:
-      DATABASE_URL: postgresql+psycopg://crmai:${POSTGRES_PASSWORD:?Run scripts/setup-dev.sh first}@postgres:5432/crmai
+      DATABASE_URL: postgresql+psycopg://business_svc:${BUSINESS_DB_PASSWORD:?Run scripts/setup-dev.sh first}@postgres:5432/business_db
       JWT_PUBLIC_KEY_PATH: /run/secrets/jwt_public_key
       AUTH_SERVICE_URL: http://auth-service:8000
     # Only the public key: this service checks tokens and cannot create them.
     secrets:
       - jwt_public_key
+    # Not waiting for auth-service: the two services call each other, and Compose cannot wait in a circle.
     depends_on:
-      # auth-service runs the migrations for the shared database.
-      auth-service:
+      postgres:
         condition: service_healthy
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/health')"]
@@ -89,7 +94,7 @@ services:
       context: ./services/auth-service
       target: test
     environment:
-      DATABASE_URL: postgresql+psycopg://crmai:${POSTGRES_PASSWORD:?Run scripts/setup-dev.sh first}@postgres:5432/crmai_test
+      DATABASE_URL: postgresql+psycopg://crmai:${POSTGRES_PASSWORD:?Run scripts/setup-dev.sh first}@postgres:5432/auth_test
     depends_on:
       postgres:
         condition: service_healthy
@@ -101,10 +106,7 @@ services:
       context: ./services/business-service
       target: test
     environment:
-      DATABASE_URL: postgresql+psycopg://crmai:${POSTGRES_PASSWORD:?Run scripts/setup-dev.sh first}@postgres:5432/crmai_business_test
-    volumes:
-      # The tests build their database with auth-service's real migrations.
-      - ./services/auth-service:/auth-service:ro
+      DATABASE_URL: postgresql+psycopg://crmai:${POSTGRES_PASSWORD:?Run scripts/setup-dev.sh first}@postgres:5432/business_test
     depends_on:
       postgres:
         condition: service_healthy

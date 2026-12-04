@@ -21,7 +21,7 @@ def signup(client, email="owner@acme.example"):
 
 
 def account(client, **overrides):
-    body = {"email": "New@Acme.example", "full_name": "New Person", "password": PASSWORD, "role": "sales_executive"}
+    body = {"email": "New@Acme.example", "full_name": "New Person", "password": PASSWORD}
     return client.post("/internal/accounts", json={**body, **overrides})
 
 
@@ -51,46 +51,46 @@ def test_new_account_needs_a_password_of_ten_characters(client):
     assert scalar("SELECT count(*) FROM users") == 0
 
 
-def test_unknown_role_is_rejected(client):
-    assert account(client, role="owner").status_code == 400
-
-
-def test_person_with_no_active_company_cannot_sign_in_or_refresh(client):
+def test_delete_account_removes_it_and_its_sessions(client):
     tokens = signup(client)
-    with engine.begin() as connection:
-        connection.execute(text("UPDATE memberships SET is_active = false"))
+    response = client.delete(f"/internal/accounts/{tokens['user']['id']}")
+    assert response.status_code == 204
+    assert scalar("SELECT count(*) FROM users") == 0
+    assert scalar("SELECT count(*) FROM refresh_tokens") == 0
+    # The sign-in history stays, without the account.
+    assert scalar("SELECT count(*) FROM auth_audit_logs WHERE action = 'user.signup' AND user_id IS NULL") == 1
+
+
+def test_delete_of_an_unknown_account_is_harmless(client):
+    assert client.delete("/internal/accounts/00000000-0000-0000-0000-000000000000").status_code == 204
+
+
+def test_lookup_returns_names_and_never_the_password(client):
+    first = account(client).json()
+    second = account(client, email="two@acme.example", full_name="Two").json()
+    response = client.post("/internal/users/lookup", json={"ids": [first["id"], second["id"], "00000000-0000-0000-0000-000000000000"]})
+    assert response.status_code == 200
+    people = {p["id"]: p for p in response.json()}
+    assert set(people) == {first["id"], second["id"]}
+    assert people[second["id"]]["full_name"] == "Two"
+    assert people[first["id"]]["is_active"] is True
+    assert "password" not in response.text
+
+
+def test_person_with_no_active_company_cannot_sign_in_or_refresh(client, business):
+    tokens = signup(client)
+    business.memberships[tokens["user"]["id"]][0]["is_active"] = False
     assert client.post(f"{BASE}/login", json={"email": "owner@acme.example", "password": PASSWORD}).status_code == 401
     assert client.post(f"{BASE}/refresh", json={"refresh_token": tokens["refresh_token"]}).status_code == 401
     me = client.get(f"{BASE}/me", headers={"Authorization": f"Bearer {tokens['access_token']}"})
     assert me.status_code == 401
 
 
-def test_me_hides_a_company_the_person_was_removed_from(client):
+def test_me_shows_only_active_companies(client, business):
     tokens = signup(client)
     other = signup(client, email="other@acme.example")
-    with engine.begin() as connection:
-        connection.execute(
-            text("INSERT INTO memberships (id, user_id, organization_id, role_id) "
-                 "SELECT gen_random_uuid(), :user, m.organization_id, m.role_id FROM memberships m WHERE m.user_id = :other"),
-            {"user": tokens["user"]["id"], "other": other["user"]["id"]},
-        )
-        connection.execute(
-            text("UPDATE memberships SET is_active = false WHERE user_id = :user AND organization_id = :org"),
-            {"user": tokens["user"]["id"], "org": other["organization_id"]},
-        )
+    other_org = business.memberships[other["user"]["id"]][0]["organization"]
+    business.add(tokens["user"]["id"], other_org, "sales_manager")
+    business.memberships[tokens["user"]["id"]][1]["is_active"] = False
     me = client.get(f"{BASE}/me", headers={"Authorization": f"Bearer {tokens['access_token']}"}).json()
     assert [m["organization"]["id"] for m in me["memberships"]] == [tokens["organization_id"]]
-
-
-def test_me_returns_saved_channel_settings(client):
-    tokens = signup(client)
-    with engine.begin() as connection:
-        connection.execute(
-            text("INSERT INTO organization_channels (organization_id, code, is_enabled) VALUES (:org, 'email', true)"),
-            {"org": tokens["organization_id"]},
-        )
-    me = client.get(f"{BASE}/me", headers={"Authorization": f"Bearer {tokens['access_token']}"}).json()
-    channels = {c["code"]: c["is_enabled"] for c in me["memberships"][0]["organization"]["channels"]}
-    assert channels["email"] is True
-    assert channels["website"] is True
-    assert channels["voice"] is False
