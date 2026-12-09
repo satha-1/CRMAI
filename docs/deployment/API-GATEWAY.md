@@ -84,6 +84,10 @@ docker compose run --rm --build auth-service-test
 docker compose run --rm --build business-service-test
 ```
 
+```bash
+docker compose run --rm --build crm-service-test
+```
+
 ## Connect the frontend
 
 The frontend uses its mock API by default. To use Kong, set `VITE_USE_MOCK=false` in `frontend/.env`. Vite then proxies `/api` to Kong on port 8080.

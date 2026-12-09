@@ -13,7 +13,7 @@ fi
 
 touch .env
 # Adds only the passwords that are missing, so an older .env keeps its values.
-for name in POSTGRES_PASSWORD AUTH_DB_PASSWORD BUSINESS_DB_PASSWORD; do
+for name in POSTGRES_PASSWORD AUTH_DB_PASSWORD BUSINESS_DB_PASSWORD CRM_DB_PASSWORD; do
   if ! grep -q "^$name=" .env; then
     echo "$name=$(openssl rand -hex 24)" >> .env
     echo "Added $name to .env"
