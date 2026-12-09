@@ -21,7 +21,7 @@ ADR-011 moved CRMAI to microservices, but `auth-service` and `business-service` 
   | Accounts, password hashes, refresh tokens, sign-in audit | `auth-service` | `auth_db` |
   | Companies, channel settings, memberships, roles, permissions | `business-service` | `business_db` |
 
-- `auth-service` asks `business-service` for a person's memberships, role and permissions on login, refresh and `/auth/me` (`GET /internal/users/{id}/access`). The role in the token is the role in the first company the person joined.
+- `auth-service` asks `business-service` for a person's memberships, role and permissions on login, refresh and `/auth/me` (`GET /internal/users/{id}/access`). The access token carries no role: a person can have a different role in each company, so a service reads the role for the `X-Organization-Id` workspace from `business-service`. Login and `/auth/me` still return the role in the first company the person joined, for the frontend.
 - `business-service` asks `auth-service` for names and emails (`POST /internal/users/lookup`) and to create accounts (`POST /internal/accounts`).
 - A step that spans two services undoes its first half when the second half fails:
   - Signup creates the account, then asks `business-service` for the company. If that fails, the account is deleted.
