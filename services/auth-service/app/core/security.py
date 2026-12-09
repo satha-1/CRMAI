@@ -41,13 +41,14 @@ def _public_key() -> str:
     return get_settings().jwt_public_key_path.read_text()
 
 
-def create_access_token(user_id: str, role: str) -> str:
+def create_access_token(user_id: str) -> str:
+    # No role claim: a person can hold different roles in different companies, so services
+    # must read the role for the X-Organization-Id workspace from business-service (ADR-012).
     settings = get_settings()
     now = datetime.now(UTC)
     claims = {
         "iss": settings.jwt_issuer,
         "sub": user_id,
-        "role": role,
         "type": "access",
         "iat": now,
         "exp": now + timedelta(seconds=settings.access_token_ttl_seconds),

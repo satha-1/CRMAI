@@ -104,13 +104,14 @@ def test_login_with_business_service_down_is_a_clean_error_not_a_failed_attempt(
         assert connection.scalar(text("SELECT count(*) FROM auth_audit_logs WHERE action = 'user.login_failed'")) == 0
 
 
-def test_role_comes_from_the_first_company_and_changes_apply_at_once(client, business):
+def test_role_comes_from_the_first_company_and_is_not_in_the_token(client, business):
     tokens = signup(client)
     business.memberships[tokens["user"]["id"]][0]["role"] = "sales_manager"
     me = client.get(f"{BASE}/me", headers=bearer(tokens["access_token"])).json()
     assert me["role"] == "sales_manager"
     login = client.post(f"{BASE}/login", json={"email": "owner@acme.example", "password": PASSWORD}).json()
-    assert jwt.decode(login["access_token"], options={"verify_signature": False})["role"] == "sales_manager"
+    assert login["user"]["role"] == "sales_manager"
+    assert "role" not in jwt.decode(login["access_token"], options={"verify_signature": False})
 
 
 def test_sign_in_events_are_audited_without_secrets(client):
@@ -189,6 +190,30 @@ def test_login_is_blocked_after_ten_failures_even_with_the_right_password(client
     response = client.post(f"{BASE}/login", json={"email": "owner@acme.example", "password": PASSWORD})
     assert response.status_code == 429
     assert error_code(response) == "RATE_LIMITED"
+
+
+def test_failures_from_one_ip_do_not_lock_the_owner_out_elsewhere(client):
+    signup(client)
+    attacker = {"X-Forwarded-For": "203.0.113.9"}
+    for _ in range(10):
+        client.post(f"{BASE}/login", json={"email": "owner@acme.example", "password": "wrong-password"}, headers=attacker)
+    blocked = client.post(f"{BASE}/login", json={"email": "owner@acme.example", "password": PASSWORD}, headers=attacker)
+    assert blocked.status_code == 429
+    owner = client.post(f"{BASE}/login", json={"email": "owner@acme.example", "password": PASSWORD}, headers={"X-Forwarded-For": "198.51.100.7"})
+    assert owner.status_code == 200
+
+
+def test_fake_forwarded_addresses_do_not_dodge_the_lockout(client):
+    signup(client)
+    # Kong appends the real address, so a caller can only change the entries before it.
+    for i in range(10):
+        spoofed = {"X-Forwarded-For": f"10.0.0.{i}, 203.0.113.9"}
+        client.post(f"{BASE}/login", json={"email": "owner@acme.example", "password": "wrong-password"}, headers=spoofed)
+    response = client.post(
+        f"{BASE}/login", json={"email": "owner@acme.example", "password": PASSWORD},
+        headers={"X-Forwarded-For": "10.0.0.99, 203.0.113.9"},
+    )
+    assert response.status_code == 429
 
 
 def test_password_longer_than_72_bytes_works_and_is_fully_checked(client):
@@ -342,7 +367,7 @@ def test_deactivated_user_loses_access_right_away(client):
 
 
 def test_token_for_a_deleted_user_is_rejected(client):
-    token = create_access_token(str(uuid.uuid4()), "admin")
+    token = create_access_token(str(uuid.uuid4()))
     assert client.get(f"{BASE}/me", headers=bearer(token)).status_code == 401
 
 
