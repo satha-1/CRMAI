@@ -78,9 +78,9 @@ def upgrade() -> None:
     op.create_index("ix_leads_organization_id", "leads", ["organization_id", "status"])
     op.create_index("ix_leads_customer_id", "leads", ["customer_id", "status"])
     op.create_index("ix_leads_assigned_user_id", "leads", ["assigned_user_id"])
-    # One open lead per customer and product, so create_lead cannot make duplicates.
+    # One open lead per customer and product, so create_lead cannot make duplicates. Case-insensitive.
     op.create_index(
-        "uq_leads_open_product", "leads", ["organization_id", "customer_id", "product_name"], unique=True,
+        "uq_leads_open_product", "leads", ["organization_id", "customer_id", sa.text("lower(product_name)")], unique=True,
         postgresql_where=sa.text("status IN ('new', 'contacted', 'qualified') AND product_name IS NOT NULL"),
     )
 
@@ -149,10 +149,11 @@ def upgrade() -> None:
         sa.Column("actor_id", sa.Uuid()),
         sa.Column("metadata", postgresql.JSONB(), nullable=False, server_default=sa.text("'{}'::jsonb")),
         sa.Column("occurred_at", sa.DateTime(timezone=True), nullable=False),
+        sa.Column("seq", sa.BigInteger(), sa.Identity(), nullable=False),
         sa.CheckConstraint("visibility IN ('customer_safe', 'staff')", name="ck_interactions_visibility"),
         sa.CheckConstraint("actor_type IN ('user', 'ai_agent', 'system')", name="ck_interactions_actor"),
     )
-    op.create_index("ix_customer_interactions_timeline", "customer_interactions", ["customer_id", "occurred_at"])
+    op.create_index("ix_customer_interactions_timeline", "customer_interactions", ["customer_id", "occurred_at", "seq"])
 
     op.create_table(
         "call_logs",

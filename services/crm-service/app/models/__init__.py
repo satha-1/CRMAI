@@ -1,11 +1,12 @@
 # crm_db tables (ADR-012, docs/services/crm-service/ER-DIAGRAM.md). The migrations in app/db/migrations create them.
+# Indexes and constraints live in the migrations only, so autogenerate sees no drift.
 # Ids of records in other services (users, conversations, escalations) are plain uuids with no foreign key.
 # shortcut: status-like columns are varchar checked in the API schemas, not PostgreSQL enums; switch if values start to drift.
 import uuid
 from datetime import datetime
 from decimal import Decimal
 
-from sqlalchemy import Boolean, DateTime, ForeignKey, Numeric, String, Text
+from sqlalchemy import BigInteger, Boolean, DateTime, ForeignKey, Identity, Numeric, String, Text
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -23,7 +24,7 @@ class Customer(Base):
     __tablename__ = "customers"
 
     id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
-    organization_id: Mapped[uuid.UUID] = mapped_column(index=True)
+    organization_id: Mapped[uuid.UUID] = mapped_column()
     full_name: Mapped[str] = mapped_column(String(160))
     primary_email: Mapped[str | None] = mapped_column(String(254))
     primary_phone: Mapped[str | None] = mapped_column(String(32))
@@ -41,7 +42,7 @@ class CustomerContact(Base):
 
     id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
     organization_id: Mapped[uuid.UUID]
-    customer_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("customers.id", ondelete="CASCADE"), index=True)
+    customer_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("customers.id", ondelete="CASCADE"))
     channel_code: Mapped[str] = mapped_column(String(32))
     external_identity: Mapped[str] = mapped_column(String(320))
     is_verified: Mapped[bool] = mapped_column(Boolean, default=False)
@@ -52,8 +53,8 @@ class Lead(Base):
     __tablename__ = "leads"
 
     id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
-    organization_id: Mapped[uuid.UUID] = mapped_column(index=True)
-    customer_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("customers.id"), index=True)
+    organization_id: Mapped[uuid.UUID] = mapped_column()
+    customer_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("customers.id"))
     conversation_id: Mapped[uuid.UUID | None]
     title: Mapped[str] = mapped_column(String(120))
     product_name: Mapped[str | None] = mapped_column(String(120))
@@ -73,7 +74,7 @@ class FollowUp(Base):
 
     id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
     organization_id: Mapped[uuid.UUID]
-    customer_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("customers.id"), index=True)
+    customer_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("customers.id"))
     lead_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("leads.id"))
     conversation_id: Mapped[uuid.UUID | None]
     assigned_user_id: Mapped[uuid.UUID | None]
@@ -93,7 +94,7 @@ class Task(Base):
 
     id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
     organization_id: Mapped[uuid.UUID]
-    customer_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("customers.id"), index=True)
+    customer_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("customers.id"))
     lead_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("leads.id"))
     conversation_id: Mapped[uuid.UUID | None]
     escalation_id: Mapped[uuid.UUID | None]
@@ -129,6 +130,8 @@ class CustomerInteraction(Base):
     actor_id: Mapped[uuid.UUID | None]
     metadata_: Mapped[dict] = mapped_column("metadata", JSONB, default=dict)
     occurred_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    # Insertion order, so events with the same occurred_at keep the order they were written in.
+    seq: Mapped[int] = mapped_column(BigInteger, Identity())
 
 
 class CallLog(Base):
@@ -136,7 +139,7 @@ class CallLog(Base):
 
     id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
     organization_id: Mapped[uuid.UUID]
-    lead_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("leads.id"), index=True)
+    lead_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("leads.id"))
     customer_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("customers.id"))
     user_id: Mapped[uuid.UUID]
     outcome: Mapped[str] = mapped_column(String(16))
@@ -152,7 +155,7 @@ class SiteVisit(Base):
 
     id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
     organization_id: Mapped[uuid.UUID]
-    lead_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("leads.id"), index=True)
+    lead_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("leads.id"))
     customer_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("customers.id"))
     user_id: Mapped[uuid.UUID]
     assigned_by: Mapped[uuid.UUID | None]

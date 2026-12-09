@@ -166,3 +166,37 @@ def test_unreachable_database_returns_a_clean_error(client, org, customer):
         assert "secret-pw" not in response.text
     finally:
         app.dependency_overrides.clear()
+
+
+def test_open_lead_guard_ignores_product_case(org, customer):
+    insert = text(
+        "INSERT INTO leads (id, organization_id, customer_id, title, product_name, source_channel_code, "
+        "interest_summary, created_actor_type, created_at, updated_at) "
+        "VALUES (gen_random_uuid(), :org, :customer, 'Premium', :product, 'website', 'x', 'user', now(), now())"
+    )
+    with engine.begin() as connection:
+        connection.execute(insert, {"org": org, "customer": customer, "product": "Premium"})
+    with pytest.raises(IntegrityError), engine.begin() as connection:
+        connection.execute(insert, {"org": org, "customer": customer, "product": "premium"})
+
+
+def test_events_at_the_same_time_keep_their_written_order(client, org, customer):
+    when = datetime.now(UTC)
+    for event_type in ("first_contact", "inquiry", "lead_created"):
+        add_event(org, customer, event_type, event_type, when=when)
+    items = timeline(client, customer, member(org)).json()["items"]
+    assert [e["event_type"] for e in items] == ["first_contact", "inquiry", "lead_created"]
+
+
+def test_missing_business_route_is_a_fault_not_a_refusal(client, org, customer, monkeypatch):
+    import io
+
+    def missing_route(*args, **kwargs):
+        body = io.BytesIO(b'{"error": {"code": "NOT_FOUND", "message": "Not found"}}')
+        raise urllib.error.HTTPError("http://business-service", 404, "Not Found", {}, body)
+
+    monkeypatch.undo()
+    monkeypatch.setattr(business_client.urllib.request, "urlopen", missing_route)
+    response = timeline(client, customer, headers(uuid.uuid4(), org))
+    assert response.status_code == 502
+    assert error_code(response) == "UPSTREAM_FAILED"

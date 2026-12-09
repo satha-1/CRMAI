@@ -10,6 +10,13 @@ from app.core.errors import AppError
 logger = logging.getLogger(__name__)
 
 
+def _message(error: urllib.error.HTTPError) -> str | None:
+    try:
+        return json.load(error)["error"]["message"]
+    except (ValueError, KeyError, TypeError):
+        return None
+
+
 def get_member_access(organization_id: uuid.UUID, user_id: uuid.UUID) -> dict | None:
     """The person's role and permissions in one workspace, or None if they are not an active member."""
     url = f"{get_settings().business_service_url}/internal/organizations/{organization_id}/members/{user_id}"
@@ -17,7 +24,9 @@ def get_member_access(organization_id: uuid.UUID, user_id: uuid.UUID) -> dict | 
         with urllib.request.urlopen(url, timeout=10) as response:
             return json.load(response)
     except urllib.error.HTTPError as e:
-        if e.code == 404:
+        # Only business-service's own answer means "not a member"; any other 404 (an older image without
+        # this route, a wrong URL) is a fault, not a refusal.
+        if e.code == 404 and _message(e) == "Not a member of this workspace":
             return None
         logger.error("business-service returned %s for a member check", e.code)
     except (urllib.error.URLError, TimeoutError):

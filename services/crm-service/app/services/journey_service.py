@@ -51,4 +51,4 @@ def timeline(db: Session, organization_id: uuid.UUID, customer_id: uuid.UUID, in
     )
     if not include_staff:
         query = query.where(CustomerInteraction.visibility == "customer_safe")
-    return list(db.scalars(query.order_by(CustomerInteraction.occurred_at, CustomerInteraction.id)))
+    return list(db.scalars(query.order_by(CustomerInteraction.occurred_at, CustomerInteraction.seq)))
