@@ -88,6 +88,10 @@ docker compose run --rm --build business-service-test
 docker compose run --rm --build crm-service-test
 ```
 
+```bash
+docker compose run --rm --build omnichannel-service-test
+```
+
 ## After pulling a new service
 
 A new service adds a database password and a database. On an existing setup, before `docker compose up`:
@@ -100,6 +104,7 @@ A new service adds a database password and a database. On an existing setup, bef
    ```
 
 3. Rebuild every service, not only the new one, so each has the internal routes the others call: `docker compose up -d --build`.
+4. Restart Kong so it loads the new routes from `gateway/kong.yml`: `docker compose restart kong`. A running Kong keeps the routes it started with.
 
 ## Connect the frontend
 
