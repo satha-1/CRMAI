@@ -35,8 +35,9 @@ def get_current_user(request: Request, db: Session = Depends(get_db)) -> User:
 
 
 def client_ip(request: Request) -> str | None:
-    # Kong is the only way in, and it puts the caller's address first in X-Forwarded-For.
-    forwarded = request.headers.get("x-forwarded-for", "").split(",")[0].strip()
+    # Kong is the only way in, and it appends the address it saw to X-Forwarded-For. Earlier entries are
+    # whatever the caller sent, so only the last one can be trusted.
+    forwarded = request.headers.get("x-forwarded-for", "").split(",")[-1].strip()
     candidate = forwarded or (request.client.host if request.client else "")
     try:
         return str(ipaddress.ip_address(candidate))

@@ -203,6 +203,19 @@ def test_failures_from_one_ip_do_not_lock_the_owner_out_elsewhere(client):
     assert owner.status_code == 200
 
 
+def test_fake_forwarded_addresses_do_not_dodge_the_lockout(client):
+    signup(client)
+    # Kong appends the real address, so a caller can only change the entries before it.
+    for i in range(10):
+        spoofed = {"X-Forwarded-For": f"10.0.0.{i}, 203.0.113.9"}
+        client.post(f"{BASE}/login", json={"email": "owner@acme.example", "password": "wrong-password"}, headers=spoofed)
+    response = client.post(
+        f"{BASE}/login", json={"email": "owner@acme.example", "password": PASSWORD},
+        headers={"X-Forwarded-For": "10.0.0.99, 203.0.113.9"},
+    )
+    assert response.status_code == 429
+
+
 def test_password_longer_than_72_bytes_works_and_is_fully_checked(client):
     long_password = "a" * 100
     signup(client, password=long_password)
