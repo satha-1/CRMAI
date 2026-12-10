@@ -7,7 +7,7 @@
 
 Staff authenticate with email and password against `users`. The AI has no password and no login route.
 
-- Access token: JWT, RS256, lifetime 15 minutes, claims `iss`, `sub`, `role`, `exp`, `iat`, `type=access`. Only `auth-service` holds the private key. Kong and other services verify with the public key ([ADR-011](../adr/ADR-011-microservices-kong-gateway.md)).
+- Access token: JWT, RS256, lifetime 15 minutes, claims `iss`, `sub`, `exp`, `iat`, `type=access`. No `role` claim: roles are per company, so services check them against `business-service` for the workspace in `X-Organization-Id`. Only `auth-service` holds the private key. Kong and other services verify with the public key ([ADR-011](../adr/ADR-011-microservices-kong-gateway.md)).
 - Refresh token: 32 random bytes, URL-safe, lifetime 7 days, stored as SHA-256 in `refresh_tokens`.
 - Rotation: every refresh revokes the presented token and issues a new one in the same `family_id`. Presenting a revoked token revokes every token in that family.
 - Logout revokes every token in the presented token's family, which ends that session only.

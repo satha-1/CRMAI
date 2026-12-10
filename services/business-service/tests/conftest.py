@@ -30,7 +30,7 @@ from sqlalchemy import create_engine, make_url, text  # noqa: E402
 def token_for(user_id, **overrides):
     now = datetime.now(UTC)
     claims = {
-        "iss": ISSUER, "sub": str(user_id), "role": "admin", "type": "access",
+        "iss": ISSUER, "sub": str(user_id), "type": "access",
         "iat": now, "exp": now + timedelta(minutes=5),
     }
     return jwt.encode({**claims, **overrides}, TEST_PRIVATE_KEY, algorithm="RS256")
