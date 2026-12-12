@@ -41,6 +41,8 @@ def register_error_handlers(app: FastAPI) -> None:
 
     @app.exception_handler(HTTPException)
     async def http_error(request: Request, exc: HTTPException):
+        if exc.status_code == 405:
+            return _error_response(request, 405, "METHOD_NOT_ALLOWED", "Method not allowed")
         return _error_response(request, exc.status_code, "NOT_FOUND", "Not found")
 
     @app.exception_handler(Exception)

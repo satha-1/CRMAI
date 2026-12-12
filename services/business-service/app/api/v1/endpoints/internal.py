@@ -4,7 +4,9 @@ from fastapi import APIRouter, Depends, status
 from sqlalchemy.orm import Session
 
 from app.api.deps import get_db
-from app.schemas.business import AccessOut, OrganizationIn, OrganizationOut, WorkspaceIn
+from app.core.errors import AppError
+from app.repositories import membership_repository
+from app.schemas.business import AccessOut, MemberAccessOut, OrganizationIn, OrganizationOut, WorkspaceIn
 from app.services import access_service, organization_service
 
 # Kong has no route to /internal and this service publishes no port, so only other containers reach it.
@@ -22,3 +24,13 @@ def create_workspace(body: WorkspaceIn, db: Session = Depends(get_db)):
     return organization_service.create_for_signup(
         db, body.user_id, OrganizationIn(name=body.name, industry=body.industry)
     )
+    return organization_service.create(db, body.user_id, OrganizationIn(name=body.name, industry=body.industry))
+
+
+@router.get("/organizations/{organization_id}/members/{user_id}", response_model=MemberAccessOut)
+def get_member_access(organization_id: uuid.UUID, user_id: uuid.UUID, db: Session = Depends(get_db)):
+    """Other services check permissions here for the workspace in X-Organization-Id (ADR-012)."""
+    membership = membership_repository.get(db, organization_id, user_id)
+    if membership is None or not membership.is_active:
+        raise AppError(404, "NOT_FOUND", "Not a member of this workspace")
+    return MemberAccessOut(role=membership.role.name, permissions=sorted(p.code for p in membership.role.permissions))

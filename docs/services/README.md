@@ -8,8 +8,8 @@ All the databases run on one PostgreSQL 16 server, each with its own login. `pos
 | --- | --- | --- |
 | [auth-service](auth-service/ER-DIAGRAM.md) | `auth_db` | Built |
 | [business-service](business-service/ER-DIAGRAM.md) | `business_db` | Built |
-| [crm-service](crm-service/ER-DIAGRAM.md) | `crm_db` | Planned |
-| [omnichannel-service](omnichannel-service/ER-DIAGRAM.md) | `omnichannel_db` | Planned |
+| [crm-service](crm-service/ER-DIAGRAM.md) | `crm_db` | Tables built |
+| [omnichannel-service](omnichannel-service/ER-DIAGRAM.md) | `omnichannel_db` | Tables built |
 | [ai-service](ai-service/ER-DIAGRAM.md) | `ai_db` | Planned |
 | [notification-service](notification-service/ER-DIAGRAM.md) | `notification_db` | Planned |
 | [analytics-service](analytics-service/ER-DIAGRAM.md) | `analytics_db` | Planned |

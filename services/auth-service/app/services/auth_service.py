@@ -41,7 +41,7 @@ def _issue_tokens(db: Session, user: User, role: str, family_id: uuid.UUID | Non
         )
     )
     return TokenOut(
-        access_token=create_access_token(str(user.id), role),
+        access_token=create_access_token(str(user.id)),
         refresh_token=refresh_token,
         expires_in=settings.access_token_ttl_seconds,
         user=UserSummary(id=user.id, full_name=user.full_name, role=role),
@@ -49,7 +49,10 @@ def _issue_tokens(db: Session, user: User, role: str, family_id: uuid.UUID | Non
 
 
 def login(db: Session, email: str, password: str, ip: str | None = None) -> TokenOut:
-    if login_throttle.is_blocked(email):
+    # Keyed by email and IP: keyed by email alone, anyone could lock a colleague out on purpose.
+    # Kong's per-IP limit on this route (gateway/kong.yml) covers one IP trying many emails.
+    throttle_key = f"{email}|{ip}"
+    if login_throttle.is_blocked(throttle_key):
         raise AppError(429, "RATE_LIMITED", "Too many failed attempts. Try again later")
     user = user_repository.get_by_email(db, email)
     password_ok = verify_password(password, user.password_hash if user else DUMMY_PASSWORD_HASH)
@@ -58,10 +61,14 @@ def login(db: Session, email: str, password: str, ip: str | None = None) -> Toke
     access = business_client.get_access(user.id if user and user.is_active else NO_SUCH_USER)
     if not password_ok or not access["memberships"]:
         login_throttle.record_failure(email)
+    # Asked only after the password matches, so a wrong password never reaches business-service.
+    access = business_client.get_access(user.id) if user and password_ok and user.is_active else None
+    if not access or not access["memberships"]:
+        login_throttle.record_failure(throttle_key)
         _audit(db, "user.login_failed", user.id if user else None, ip, email=email)
         db.commit()
         raise SIGN_IN_FAILED
-    login_throttle.clear(email)
+    login_throttle.clear(throttle_key)
     _audit(db, "user.login", user.id, ip)
     tokens = _issue_tokens(db, user, access["role"])
     db.commit()

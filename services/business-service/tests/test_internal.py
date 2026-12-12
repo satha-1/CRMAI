@@ -99,3 +99,16 @@ def test_retried_workspace_creation_returns_the_same_company(client):
     assert second.status_code == 201
     assert second.json()["id"] == first.json()["id"]
     assert len(access(client, user_id)["memberships"]) == 1
+def test_member_access_is_scoped_to_one_workspace(client):
+    user_id = uuid.uuid4()
+    with engine.begin() as connection:
+        sales = insert_company(connection, "Sales Co")
+        other = insert_company(connection, "Other Co")
+        insert_membership(connection, user_id, sales, "sales_manager")
+        insert_membership(connection, user_id, other, "admin")
+        connection.execute(text("UPDATE memberships SET is_active = false WHERE organization_id = :o"), {"o": other})
+    body = client.get(f"/internal/organizations/{sales}/members/{user_id}").json()
+    assert body["role"] == "sales_manager"
+    assert set(body["permissions"]) == EXPECTED_PERMISSIONS["sales_manager"]
+    assert client.get(f"/internal/organizations/{other}/members/{user_id}").status_code == 404
+    assert client.get(f"/internal/organizations/{uuid.uuid4()}/members/{user_id}").status_code == 404

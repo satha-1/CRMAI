@@ -84,6 +84,28 @@ docker compose run --rm --build auth-service-test
 docker compose run --rm --build business-service-test
 ```
 
+```bash
+docker compose run --rm --build crm-service-test
+```
+
+```bash
+docker compose run --rm --build omnichannel-service-test
+```
+
+## After pulling a new service
+
+A new service adds a database password and a database. On an existing setup, before `docker compose up`:
+
+1. Run `scripts/setup-dev.sh`. It adds only the missing passwords to `.env`, such as `CRM_DB_PASSWORD`. Without them Compose refuses to start any service.
+2. With Postgres running, create the new database and login on your existing volume:
+
+   ```bash
+   docker compose exec postgres sh /docker-entrypoint-initdb.d/01-service-databases.sh
+   ```
+
+3. Rebuild every service, not only the new one, so each has the internal routes the others call: `docker compose up -d --build`.
+4. Restart Kong so it loads the new routes from `gateway/kong.yml`: `docker compose restart kong`. A running Kong keeps the routes it started with.
+
 ## Connect the frontend
 
 The frontend uses its mock API by default. To use Kong, set `VITE_USE_MOCK=false` in `frontend/.env`. Vite then proxies `/api` to Kong on port 8080.

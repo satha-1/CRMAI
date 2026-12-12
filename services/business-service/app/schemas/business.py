@@ -94,3 +94,8 @@ class WorkspaceIn(BaseModel):
     user_id: uuid.UUID
     name: Annotated[str, StringConstraints(strip_whitespace=True, min_length=2, max_length=120)]
     industry: Annotated[str, StringConstraints(strip_whitespace=True, max_length=120)] = "General"
+
+
+class MemberAccessOut(BaseModel):
+    role: str
+    permissions: list[str]
