@@ -1,6 +1,6 @@
 # omnichannel-service: `omnichannel_db` ER diagram
 
-**Status:** Planned. No code yet; build the tables from this diagram.  
+**Status:** Tables built (migrations: `services/omnichannel-service/app/db/migrations`). Inbox, messages and staff reply APIs are in; widget, takeover and escalation APIs come next.  
 **Rules:** [ADR-012](../../adr/ADR-012-database-per-service.md). Only `omnichannel-service` connects to `omnichannel_db`. A column marked `ref` holds another service's id as a plain `uuid` with no foreign key. Every business table carries `organization_id` for tenancy ([ADR-010](../../adr/ADR-010-multi-tenancy.md)).
 
 ```mermaid

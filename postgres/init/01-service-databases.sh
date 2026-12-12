@@ -20,3 +20,4 @@ SQL
 create auth_svc auth_db "$AUTH_DB_PASSWORD"
 create business_svc business_db "$BUSINESS_DB_PASSWORD"
 create crm_svc crm_db "$CRM_DB_PASSWORD"
+create omnichannel_svc omnichannel_db "$OMNICHANNEL_DB_PASSWORD"

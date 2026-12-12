@@ -200,3 +200,12 @@ def test_missing_business_route_is_a_fault_not_a_refusal(client, org, customer, 
     response = timeline(client, customer, headers(uuid.uuid4(), org))
     assert response.status_code == 502
     assert error_code(response) == "UPSTREAM_FAILED"
+
+
+def test_customer_lookup_returns_only_this_companys_names(client, org, customer):
+    with engine.begin() as connection:
+        other = insert_customer(connection, uuid.uuid4(), "Someone Else")
+    body = {"organization_id": str(org), "ids": [str(customer), str(other), str(uuid.uuid4())]}
+    response = client.post("/internal/customers/lookup", json=body)
+    assert response.status_code == 200
+    assert response.json() == [{"id": str(customer), "full_name": "Nimal Perera"}]
