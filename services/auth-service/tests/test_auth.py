@@ -79,7 +79,7 @@ def test_signup_rejects_a_duplicate_email_in_any_case(client, business):
     assert sum(len(m) for m in business.memberships.values()) == 1
 
 
-def test_signup_removes_the_account_when_the_company_cannot_be_created(client, business):
+def test_signup_keeps_no_account_when_the_company_cannot_be_created(client, business):
     business.down = True
     response = client.post(
         f"{BASE}/signup",
@@ -87,11 +87,24 @@ def test_signup_removes_the_account_when_the_company_cannot_be_created(client, b
     )
     assert response.status_code == 502
     assert error_code(response) == "UPSTREAM_FAILED"
+    # Rolled back with the session, so nothing from the attempt is left behind.
     with engine.connect() as connection:
-        assert connection.scalar(text("SELECT count(*) FROM users")) == 0
+        for table in ("users", "refresh_tokens", "auth_audit_logs"):
+            assert connection.scalar(text(f"SELECT count(*) FROM {table}")) == 0
     # The email is free again, so the person can retry.
     business.down = False
     signup(client)
+
+
+def test_a_business_service_outage_does_not_reveal_whether_the_password_was_right(client, business):
+    signup(client)
+    business.down = True
+    right = client.post(f"{BASE}/login", json={"email": "owner@acme.example", "password": PASSWORD})
+    wrong = client.post(f"{BASE}/login", json={"email": "owner@acme.example", "password": "wrong-password"})
+    unknown = client.post(f"{BASE}/login", json={"email": "nobody@acme.example", "password": "wrong-password"})
+    assert right.status_code == wrong.status_code == unknown.status_code == 502
+    assert error_code(right) == error_code(wrong) == error_code(unknown) == "UPSTREAM_FAILED"
+    assert right.json()["error"]["message"] == wrong.json()["error"]["message"]
 
 
 def test_login_with_business_service_down_is_a_clean_error_not_a_failed_attempt(client, business):

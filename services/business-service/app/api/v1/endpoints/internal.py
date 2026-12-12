@@ -21,6 +21,9 @@ def get_access(user_id: uuid.UUID, db: Session = Depends(get_db)):
 @router.post("/workspaces", response_model=OrganizationOut, status_code=status.HTTP_201_CREATED)
 def create_workspace(body: WorkspaceIn, db: Session = Depends(get_db)):
     """Signup in auth-service: a new company with this account as its admin."""
+    return organization_service.create_for_signup(
+        db, body.user_id, OrganizationIn(name=body.name, industry=body.industry)
+    )
     return organization_service.create(db, body.user_id, OrganizationIn(name=body.name, industry=body.industry))
 
 

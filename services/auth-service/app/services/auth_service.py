@@ -21,6 +21,8 @@ from app.schemas.auth import AccountIn, AccountOut, MeOut, SignupIn, SignupOut, 
 from app.services import business_client
 
 SIGN_IN_FAILED = AppError(401, "AUTH_INVALID", "Email or password is incorrect")
+# Asked about for an unknown email, so every login attempt makes the same upstream call.
+NO_SUCH_USER = uuid.UUID(int=0)
 
 
 def _audit(db: Session, action: str, user_id: uuid.UUID | None, ip: str | None = None, **metadata) -> None:
@@ -54,6 +56,11 @@ def login(db: Session, email: str, password: str, ip: str | None = None) -> Toke
         raise AppError(429, "RATE_LIMITED", "Too many failed attempts. Try again later")
     user = user_repository.get_by_email(db, email)
     password_ok = verify_password(password, user.password_hash if user else DUMMY_PASSWORD_HASH)
+    # Asked whatever the password was: while business-service is down every attempt fails the same way,
+    # so a 502 cannot tell an attacker that the password was right.
+    access = business_client.get_access(user.id if user and user.is_active else NO_SUCH_USER)
+    if not password_ok or not access["memberships"]:
+        login_throttle.record_failure(email)
     # Asked only after the password matches, so a wrong password never reaches business-service.
     access = business_client.get_access(user.id) if user and password_ok and user.is_active else None
     if not access or not access["memberships"]:
@@ -110,17 +117,14 @@ def signup(db: Session, body: SignupIn, ip: str | None = None) -> SignupOut:
     user = User(email=body.email, password_hash=hash_password(body.password), full_name=body.full_name)
     db.add(user)
     try:
-        db.commit()
+        # Flushed, not committed: this checks the unique email, but the account is only kept if the
+        # company is created too. Any later failure rolls it back with the session, so there is no
+        # compensating delete to get wrong, and no account can be left without a company.
+        db.flush()
     except IntegrityError:
         db.rollback()
         raise AppError(409, "CONFLICT", "An account with that email already exists") from None
-    try:
-        organization_id = business_client.create_workspace(user.id, body.company_name, body.industry or "General")
-    except Exception:
-        # Compensation: the company was not created, so remove the account rather than leave it without one.
-        db.delete(user)
-        db.commit()
-        raise
+    organization_id = business_client.create_workspace(user.id, body.company_name, body.industry or "General")
     _audit(db, "user.signup", user.id, ip)
     tokens = _issue_tokens(db, user, "admin")
     db.commit()

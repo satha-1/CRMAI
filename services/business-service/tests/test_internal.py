@@ -90,6 +90,15 @@ def test_workspace_needs_a_name(client):
     assert response.status_code == 400
 
 
+def test_retried_workspace_creation_returns_the_same_company(client):
+    """auth-service retries a call it saw time out, and that call may have succeeded anyway."""
+    user_id = uuid.uuid4()
+    body = {"user_id": str(user_id), "name": "Blue Beach", "industry": "Retail"}
+    first = client.post("/internal/workspaces", json=body)
+    second = client.post("/internal/workspaces", json=body)
+    assert second.status_code == 201
+    assert second.json()["id"] == first.json()["id"]
+    assert len(access(client, user_id)["memberships"]) == 1
 def test_member_access_is_scoped_to_one_workspace(client):
     user_id = uuid.uuid4()
     with engine.begin() as connection:
