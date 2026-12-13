@@ -94,3 +94,29 @@ def test_fake_forwarded_addresses_do_not_dodge_the_session_limit(client, org, mo
         for i in range(3)
     ]
     assert codes == [201, 201, 429]
+
+
+def test_a_retried_message_is_saved_once(client, org, monkeypatch):
+    first, second = start(client).json(), start(client).json()
+    client_id = str(uuid.uuid4())
+
+    def send(session, **extra):
+        body = {"visitor_session_id": session["visitor_session_id"], "content": "hi", **extra}
+        response = client.post("/api/v1/widget/messages", headers=key_headers(), json=body)
+        assert response.status_code == 202, response.text
+        return response.json()["message_id"]
+
+    def saved(session):
+        url = f"/api/v1/widget/messages?visitor_session_id={session['visitor_session_id']}"
+        return len(client.get(url, headers=key_headers()).json()["items"])
+
+    assert send(first, client_message_id=client_id) == send(first, client_message_id=client_id)
+    assert saved(first) == 1
+    # Another visitor using the same id, and messages without an id, are all kept.
+    send(second, client_message_id=client_id)
+    send(first)
+    send(first)
+    assert (saved(first), saved(second)) == (3, 1)
+    # A retry still gets its answer when the visitor has reached the limit.
+    monkeypatch.setattr(widget, "MESSAGES_PER_SESSION_PER_10_MIN", 1)
+    send(first, client_message_id=client_id)

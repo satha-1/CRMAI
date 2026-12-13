@@ -292,7 +292,7 @@ This is the **staff or system** entry that runs the orchestrator on an already s
 #### POST /api/v1/widget/messages
 
 - **Auth:** `X-Widget-Key` and body `visitor_session_id`
-- **Request:** `{ "visitor_session_id", "content" }`
+- **Request:** `{ "visitor_session_id", "content", "client_message_id"? }`. Sending the same `client_message_id` again returns the first `message_id` and saves nothing
 - **Validation:** content 1–2000. Session must exist
 - **Response 202:** `{ "message_id" }` The AI turn runs after the insert. The widget receives the reply on its WebSocket
 - **Errors:** 429 at 20 messages per session per 10 minutes
