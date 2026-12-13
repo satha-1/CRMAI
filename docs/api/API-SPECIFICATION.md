@@ -98,8 +98,8 @@ Creates a new company and its first admin ([ADR-010](../adr/ADR-010-multi-tenanc
 ### POST /api/v1/customers
 
 - **Authz:** `customer.write`
-- **Request:** `{ "full_name", "primary_email"?, "primary_phone"?, "company_name"?, "preferred_channel"? }`
-- **Validation:** name required, 1–160. Email unique among non-null primary emails. Phone unique among non-null primary phones. Channel code must exist
+- **Request:** `{ "full_name", "primary_email"?, "primary_phone"?, "company_name"?, "preferred_channel"?, "status"?, "notes"? }`
+- **Validation:** name required, 1–160. Email unique among non-null primary emails. Phone unique among non-null primary phones. Channel code must exist. Status, if provided, must be provisional, active, or inactive. Notes must be a string if provided.
 - **Response 201:** customer object
 - **Errors:** 409 `CONFLICT` on duplicate email or phone
 
@@ -292,7 +292,7 @@ This is the **staff or system** entry that runs the orchestrator on an already s
 #### POST /api/v1/widget/messages
 
 - **Auth:** `X-Widget-Key` and body `visitor_session_id`
-- **Request:** `{ "visitor_session_id", "content" }`
+- **Request:** `{ "visitor_session_id", "content", "client_message_id"? }`. Sending the same `client_message_id` again returns the first `message_id` and saves nothing
 - **Validation:** content 1–2000. Session must exist
 - **Response 202:** `{ "message_id" }` The AI turn runs after the insert. The widget receives the reply on its WebSocket
 - **Errors:** 429 at 20 messages per session per 10 minutes

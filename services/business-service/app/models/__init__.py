@@ -1,4 +1,4 @@
-# shortcut: these map tables that auth-service's migrations create in the shared database. Decide who owns them in ADR-011 before splitting the database.
+# business_db tables (ADR-012). The migrations in app/db/migrations create them.
 import uuid
 from datetime import datetime
 
@@ -22,6 +22,7 @@ class Permission(Base):
 
     id: Mapped[uuid.UUID] = mapped_column(primary_key=True)
     code: Mapped[str] = mapped_column(String(64), unique=True)
+    description: Mapped[str] = mapped_column(String(200))
 
 
 class Role(Base):
@@ -29,22 +30,8 @@ class Role(Base):
 
     id: Mapped[uuid.UUID] = mapped_column(primary_key=True)
     name: Mapped[str] = mapped_column(String(32), unique=True)
+    description: Mapped[str] = mapped_column(String(200))
     permissions: Mapped[list[Permission]] = relationship(secondary=role_permissions)
-
-
-class User(Base):
-    """Accounts are created by auth-service. This service never reads or writes passwords."""
-
-    __tablename__ = "users"
-
-    id: Mapped[uuid.UUID] = mapped_column(primary_key=True)
-    role_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("roles.id"))
-    email: Mapped[str] = mapped_column(String(254), unique=True)
-    full_name: Mapped[str] = mapped_column(String(120))
-    is_active: Mapped[bool] = mapped_column(Boolean)
-    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
-
-    memberships: Mapped[list["Membership"]] = relationship(back_populates="user", foreign_keys="Membership.user_id")
 
 
 class OrganizationChannel(Base):
@@ -83,12 +70,13 @@ class Membership(Base):
     __table_args__ = (UniqueConstraint("user_id", "organization_id"),)
 
     id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
-    user_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"))
+    # The account lives in auth-service's database, so this is a plain id with no foreign key (ADR-012).
+    user_id: Mapped[uuid.UUID] = mapped_column(index=True)
     organization_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("organizations.id", ondelete="CASCADE"))
     role_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("roles.id"))
     is_active: Mapped[bool] = mapped_column(Boolean, default=True)
-    manager_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))
+    manager_id: Mapped[uuid.UUID | None] = mapped_column("manager_user_id")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
 
-    user: Mapped[User] = relationship(back_populates="memberships", foreign_keys=[user_id])
     organization: Mapped[Organization] = relationship()
     role: Mapped[Role] = relationship()

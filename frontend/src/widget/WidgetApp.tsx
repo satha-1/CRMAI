@@ -5,6 +5,7 @@ import { Bot, Send, UserRound } from 'lucide-react';
 import { ApiError, USE_MOCK } from '@/api/client';
 import type { Message, Page, WidgetSession } from '@/api/types';
 import { time } from '@/lib/format';
+import { FEATURES } from '@/lib/features';
 
 const BASE = import.meta.env.VITE_API_BASE ?? '/api/v1';
 const KEY = new URLSearchParams(location.search).get('key') ?? import.meta.env.VITE_WIDGET_KEY ?? 'wk_northline_demo';
@@ -20,10 +21,26 @@ async function call<T>(method: 'GET' | 'POST', path: string, body?: Record<strin
     method,
     headers: { 'Content-Type': 'application/json', 'X-Widget-Key': KEY },
     body: body ? JSON.stringify(body) : undefined,
+  }).catch(() => {
+    throw new ApiError(0, 'NETWORK', 'Chat is unavailable. Check your connection and try again.');
   });
   const json = await res.json().catch(() => null);
   if (!res.ok) throw new ApiError(res.status, json?.error?.code ?? 'INTERNAL', json?.error?.message ?? 'Chat is unavailable');
   return json as T;
+}
+
+/** Follows next_cursor so a long chat is not cut off at the API's default page of 20. */
+async function loadMessages(sessionId: string): Promise<Message[]> {
+  const items: Message[] = [];
+  let cursor: string | null = null;
+  for (let i = 0; i < 50; i++) {
+    const next: string = cursor ? `&cursor=${encodeURIComponent(cursor)}` : '';
+    const page: Page<Message> = await call('GET', `/widget/messages?visitor_session_id=${encodeURIComponent(sessionId)}&limit=100${next}`);
+    items.push(...page.items);
+    cursor = page.next_cursor ?? null;
+    if (!cursor) break;
+  }
+  return items.sort((a, b) => a.created_at.localeCompare(b.created_at));
 }
 
 const SUGGESTIONS = [
@@ -45,6 +62,8 @@ export function WidgetApp() {
   const [waiting, setWaiting] = useState(false);
   const end = useRef<HTMLDivElement>(null);
   const starting = useRef(false);
+  // The message still being delivered. Sending the same text again reuses its id, so it is saved once.
+  const pending = useRef<{ content: string; id?: string } | null>(null);
 
   const start = useCallback(async () => {
     if (starting.current) return;
@@ -65,12 +84,12 @@ export function WidgetApp() {
   const load = useCallback(async () => {
     if (!session) return;
     try {
-      const r = await call<Page<Message>>('GET', `/widget/messages?visitor_session_id=${session.visitor_session_id}`);
-      setMessages(r.items);
-      const last = r.items[r.items.length - 1];
+      const items = await loadMessages(session.visitor_session_id);
+      setMessages(items);
+      const last = items[items.length - 1];
       setWaiting(!!last && last.direction === 'inbound' && Date.now() - new Date(last.created_at).getTime() < 8000);
     } catch (e) {
-      if (e instanceof ApiError && e.status === 404) {
+      if (e instanceof ApiError && e.code === 'NOT_FOUND') {
         try { localStorage.removeItem(SESSION_KEY); } catch { /* ignore */ }
         setSession(null);
       }
@@ -88,11 +107,17 @@ export function WidgetApp() {
   const send = async (content: string) => {
     if (!session || !content.trim()) return;
     setText(''); setErr(''); setWaiting(true);
+    // randomUUID exists only on https and localhost; without it the message is sent with no id.
+    if (pending.current?.content !== content.trim()) pending.current = { content: content.trim(), id: crypto.randomUUID?.() };
     try {
-      await call('POST', '/widget/messages', { visitor_session_id: session.visitor_session_id, content: content.trim() });
+      await call('POST', '/widget/messages', {
+        visitor_session_id: session.visitor_session_id, content: pending.current.content, client_message_id: pending.current.id,
+      });
+      pending.current = null;
       await load();
     } catch (e) {
       setErr(e instanceof Error ? e.message : 'Message failed');
+      setText(content);
       setWaiting(false);
     }
   };
@@ -110,13 +135,13 @@ export function WidgetApp() {
           <div className="w-logo"><Bot size={20} /></div>
           <div className="grow">
             <div className="strong">{session?.organization_name ?? 'Chat'}</div>
-            <div className="small" style={{ opacity: 0.85 }}>AI assistant · a person takes over when needed</div>
+            <div className="small" style={{ opacity: 0.85 }}>{FEATURES.aiActions ? 'AI assistant · a person takes over when needed' : 'Our team will reply here'}</div>
           </div>
           <button className="w-link" onClick={restart}>New chat</button>
         </header>
         <div className="w-body" aria-live="polite">
           <div className="w-msg out">
-            <span className="w-who"><Bot size={12} /> AI</span>
+            <span className="w-who">{FEATURES.aiActions ? <><Bot size={12} /> AI</> : <><UserRound size={12} /> Team</>}</span>
             <div className="w-bubble ai">Hi! How can we help you today?</div>
           </div>
           {messages.map((m) => (m.sender_type === 'system' ? (
@@ -130,7 +155,8 @@ export function WidgetApp() {
               <span className="w-time">{time(m.created_at)}</span>
             </div>
           )))}
-          {waiting && <div className="w-msg out"><div className="w-bubble ai w-typing"><span /><span /><span /></div></div>}
+          {/* Typing dots mean "the AI is answering", so they are not shown while there is no AI. */}
+          {FEATURES.aiActions && waiting && <div className="w-msg out"><div className="w-bubble ai w-typing"><span /><span /><span /></div></div>}
           {messages.length === 0 && USE_MOCK && (
             <div className="w-suggest">
               <span className="small muted">Try a demo scenario:</span>

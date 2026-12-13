@@ -20,7 +20,7 @@ export function CustomersPage() {
   const [sort, setSort] = useState<{ k: SortKey; asc: boolean }>({ k: 'updated_at', asc: false });
   const [selected, setSelected] = useState<string | null>(null);
   const [creating, setCreating] = useState(false);
-  const { data, isLoading } = useCustomers({ q: q || undefined, status: status || undefined });
+  const { data, isLoading, error } = useCustomers({ q: q || undefined, status: status || undefined });
   const { data: users } = useUsers();
   const uname = useMemo(() => new Map(users?.items.map((u) => [u.id, u.full_name])), [users]);
   const rows = [...(data?.items ?? [])].sort((a, b) => {
@@ -47,7 +47,7 @@ export function CustomersPage() {
         </select>
       </div>
       <Card pad={false}>
-        {isLoading ? <Loading /> : !rows.length ? <EmptyState title="No customers found" /> : (
+        {isLoading ? <Loading /> : error && !data ? <EmptyState title="Could not load customers" body={errorMessage(error)} /> : !rows.length ? <EmptyState title="No customers found" /> : (
           <div className="table-wrap">
             <table className="table">
               <thead><tr>{th('full_name', 'Name')}{th('company_name', 'Company')}{th('status', 'Status')}<th>Owner</th><th>Channel</th>{th('updated_at', 'Last activity')}</tr></thead>

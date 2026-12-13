@@ -1,5 +1,7 @@
 # Database Design
 
+> **Superseded for table ownership by [ADR-012](../adr/ADR-012-database-per-service.md).** Each service now has its own database; see the per-service ER diagrams in [docs/services](../services/). The column definitions below are still the reference for tables the ER diagrams do not detail.
+
 **Status:** Proposed schema. The repository has no migrations, models, or database.  
 **Engine:** PostgreSQL 16 with the `pgvector` and `pgcrypto` extensions.  
 **Keys:** UUID primary keys generated in the database with `gen_random_uuid()`.  

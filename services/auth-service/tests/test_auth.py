@@ -68,7 +68,7 @@ def test_signup_creates_a_company_with_its_first_admin(client):
     assert {"code": "website", "is_enabled": True} in membership["organization"]["channels"]
 
 
-def test_signup_rejects_a_duplicate_email_in_any_case(client):
+def test_signup_rejects_a_duplicate_email_in_any_case(client, business):
     signup(client)
     response = client.post(
         f"{BASE}/signup",
@@ -76,8 +76,93 @@ def test_signup_rejects_a_duplicate_email_in_any_case(client):
     )
     assert response.status_code == 409
     assert error_code(response) == "CONFLICT"
+    assert sum(len(m) for m in business.memberships.values()) == 1
+
+
+def test_signup_keeps_no_account_when_the_company_cannot_be_created(client, business):
+    business.down = True
+    response = client.post(
+        f"{BASE}/signup",
+        json={"company_name": "Acme", "full_name": "Owner", "email": "owner@acme.example", "password": PASSWORD},
+    )
+    assert response.status_code == 502
+    assert error_code(response) == "UPSTREAM_FAILED"
+    # Rolled back with the session, so nothing from the attempt is left behind.
     with engine.connect() as connection:
-        assert connection.scalar(text("SELECT count(*) FROM organizations")) == 1
+        for table in ("users", "refresh_tokens", "auth_audit_logs"):
+            assert connection.scalar(text(f"SELECT count(*) FROM {table}")) == 0
+    # The email is free again, so the person can retry.
+    business.down = False
+    signup(client)
+
+
+def test_a_business_service_outage_does_not_reveal_whether_the_password_was_right(client, business):
+    signup(client)
+    business.down = True
+    right = client.post(f"{BASE}/login", json={"email": "owner@acme.example", "password": PASSWORD})
+    wrong = client.post(f"{BASE}/login", json={"email": "owner@acme.example", "password": "wrong-password"})
+    unknown = client.post(f"{BASE}/login", json={"email": "nobody@acme.example", "password": "wrong-password"})
+    assert right.status_code == wrong.status_code == unknown.status_code == 502
+    assert error_code(right) == error_code(wrong) == error_code(unknown) == "UPSTREAM_FAILED"
+    assert right.json()["error"]["message"] == wrong.json()["error"]["message"]
+
+
+def test_login_with_business_service_down_is_a_clean_error_not_a_failed_attempt(client, business):
+    signup(client)
+    business.down = True
+    response = client.post(f"{BASE}/login", json={"email": "owner@acme.example", "password": PASSWORD})
+    assert response.status_code == 502
+    assert error_code(response) == "UPSTREAM_FAILED"
+    with engine.connect() as connection:
+        assert connection.scalar(text("SELECT count(*) FROM auth_audit_logs WHERE action = 'user.login_failed'")) == 0
+
+
+def test_role_comes_from_the_first_company_and_is_not_in_the_token(client, business):
+    tokens = signup(client)
+    business.memberships[tokens["user"]["id"]][0]["role"] = "sales_manager"
+    me = client.get(f"{BASE}/me", headers=bearer(tokens["access_token"])).json()
+    assert me["role"] == "sales_manager"
+    login = client.post(f"{BASE}/login", json={"email": "owner@acme.example", "password": PASSWORD}).json()
+    assert login["user"]["role"] == "sales_manager"
+    assert "role" not in jwt.decode(login["access_token"], options={"verify_signature": False})
+
+
+def test_sign_in_events_are_audited_without_secrets(client):
+    tokens = signup(client)
+    client.post(f"{BASE}/login", json={"email": "owner@acme.example", "password": "wrong-password"})
+    client.post(f"{BASE}/login", json={"email": "nobody@acme.example", "password": "wrong-password"})
+    client.post(f"{BASE}/refresh", json={"refresh_token": tokens["refresh_token"]})
+    client.post(f"{BASE}/refresh", json={"refresh_token": tokens["refresh_token"]})
+    with engine.connect() as connection:
+        rows = connection.execute(text("SELECT action, user_id IS NOT NULL, metadata::text FROM auth_audit_logs ORDER BY created_at")).all()
+    assert [(action, has_user) for action, has_user, _ in rows] == [
+        ("user.signup", True), ("user.login_failed", True), ("user.login_failed", False), ("token.reuse", True),
+    ]
+    assert all(PASSWORD not in meta and "wrong-password" not in meta and tokens["refresh_token"] not in meta for *_, meta in rows)
+
+
+def test_unreachable_database_returns_a_clean_error_and_no_connection_details(client):
+    from sqlalchemy import create_engine
+    from sqlalchemy.orm import sessionmaker
+
+    from app.api.deps import get_db
+    from app.main import app
+
+    broken = create_engine("postgresql+psycopg://crmai:secret-pw@127.0.0.1:1/crmai", connect_args={"connect_timeout": 2})
+
+    def broken_db():
+        with sessionmaker(broken)() as db:
+            yield db
+
+    app.dependency_overrides[get_db] = broken_db
+    try:
+        for response in (client.get(f"{BASE}/health"), client.post(f"{BASE}/login", json={"email": "owner@acme.example", "password": PASSWORD})):
+            assert response.status_code == 500
+            assert error_code(response) == "INTERNAL"
+            assert "secret-pw" not in response.text
+            assert "127.0.0.1" not in response.text
+    finally:
+        app.dependency_overrides.clear()
 
 
 def test_validation_error_uses_the_spec_body_and_hides_the_password(client):
@@ -118,6 +203,30 @@ def test_login_is_blocked_after_ten_failures_even_with_the_right_password(client
     response = client.post(f"{BASE}/login", json={"email": "owner@acme.example", "password": PASSWORD})
     assert response.status_code == 429
     assert error_code(response) == "RATE_LIMITED"
+
+
+def test_failures_from_one_ip_do_not_lock_the_owner_out_elsewhere(client):
+    signup(client)
+    attacker = {"X-Forwarded-For": "203.0.113.9"}
+    for _ in range(10):
+        client.post(f"{BASE}/login", json={"email": "owner@acme.example", "password": "wrong-password"}, headers=attacker)
+    blocked = client.post(f"{BASE}/login", json={"email": "owner@acme.example", "password": PASSWORD}, headers=attacker)
+    assert blocked.status_code == 429
+    owner = client.post(f"{BASE}/login", json={"email": "owner@acme.example", "password": PASSWORD}, headers={"X-Forwarded-For": "198.51.100.7"})
+    assert owner.status_code == 200
+
+
+def test_fake_forwarded_addresses_do_not_dodge_the_lockout(client):
+    signup(client)
+    # Kong appends the real address, so a caller can only change the entries before it.
+    for i in range(10):
+        spoofed = {"X-Forwarded-For": f"10.0.0.{i}, 203.0.113.9"}
+        client.post(f"{BASE}/login", json={"email": "owner@acme.example", "password": "wrong-password"}, headers=spoofed)
+    response = client.post(
+        f"{BASE}/login", json={"email": "owner@acme.example", "password": PASSWORD},
+        headers={"X-Forwarded-For": "10.0.0.99, 203.0.113.9"},
+    )
+    assert response.status_code == 429
 
 
 def test_password_longer_than_72_bytes_works_and_is_fully_checked(client):
@@ -271,7 +380,7 @@ def test_deactivated_user_loses_access_right_away(client):
 
 
 def test_token_for_a_deleted_user_is_rejected(client):
-    token = create_access_token(str(uuid.uuid4()), "admin")
+    token = create_access_token(str(uuid.uuid4()))
     assert client.get(f"{BASE}/me", headers=bearer(token)).status_code == 401
 
 

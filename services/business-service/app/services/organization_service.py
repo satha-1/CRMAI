@@ -1,9 +1,10 @@
 import secrets
+import uuid
 
 from sqlalchemy.orm import Session
 
 from app.core.errors import AppError
-from app.models import Membership, Organization, OrganizationChannel, User
+from app.models import Membership, Organization, OrganizationChannel
 from app.repositories import membership_repository
 from app.schemas.business import OrganizationIn, OrganizationUpdate
 
@@ -15,13 +16,22 @@ def _new_widget_key() -> str:
     return f"wk_{secrets.token_urlsafe(24)}"
 
 
-def create(db: Session, user: User, body: OrganizationIn) -> Organization:
+def create(db: Session, user_id: uuid.UUID, body: OrganizationIn) -> Organization:
     # Safe for anyone signed in, because it only creates a new, empty company. It never joins an existing one.
     organization = Organization(name=body.name, industry=body.industry or "General", widget_key=_new_widget_key())
     admin = membership_repository.get_role(db, "admin")
-    db.add_all([organization, Membership(user=user, organization=organization, role=admin)])
+    db.add_all([organization, Membership(user_id=user_id, organization=organization, role=admin)])
     db.commit()
     return organization
+
+
+def create_for_signup(db: Session, user_id: uuid.UUID, body: OrganizationIn) -> Organization:
+    """Signup only. Idempotent, because auth-service retries a call it saw time out, and that call
+    may well have succeeded. `create` stays as it is, so staff can still add a second company."""
+    existing = membership_repository.list_active_for_user(db, user_id)
+    if existing:
+        return existing[0].organization
+    return create(db, user_id, body)
 
 
 def update(db: Session, organization: Organization, body: OrganizationUpdate) -> Organization:

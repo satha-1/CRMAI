@@ -7,7 +7,7 @@ from sqlalchemy.orm import Session
 from app.core.errors import AppError
 from app.core.security import decode_access_token
 from app.db.session import SessionLocal
-from app.models import Membership, User
+from app.models import Membership
 from app.repositories import membership_repository
 
 
@@ -16,8 +16,9 @@ def get_db() -> Iterator[Session]:
         yield db
 
 
-def get_current_user(request: Request, db: Session = Depends(get_db)) -> User:
-    # Kong has already checked the signature. This service checks again, and checks expiry,
+def get_current_user(request: Request, db: Session = Depends(get_db)) -> uuid.UUID:
+    """The signed-in person's account id. The account itself lives in auth-service (ADR-012)."""
+    # Kong has already checked the signature and expiry. This service checks again,
     # so a request that skips Kong is still rejected.
     scheme, _, token = request.headers.get("authorization", "").partition(" ")
     if scheme.lower() != "bearer" or not token:
@@ -27,19 +28,19 @@ def get_current_user(request: Request, db: Session = Depends(get_db)) -> User:
         user_id = uuid.UUID(claims["sub"])
     except ValueError:
         raise AppError(401, "AUTH_INVALID", "Please sign in") from None
-    user = db.get(User, user_id)
-    if user is None or not user.is_active or not any(m.is_active for m in user.memberships):
+    # Someone removed from every company is signed out, as auth-service also refuses their refresh.
+    if not membership_repository.has_active(db, user_id):
         raise AppError(401, "AUTH_INVALID", "Please sign in")
-    return user
+    return user_id
 
 
-def get_membership(request: Request, user: User = Depends(get_current_user), db: Session = Depends(get_db)) -> Membership:
+def get_membership(request: Request, user_id: uuid.UUID = Depends(get_current_user), db: Session = Depends(get_db)) -> Membership:
     """The person's place in the company named by X-Organization-Id (ADR-010)."""
     try:
         organization_id = uuid.UUID(request.headers.get("x-organization-id", ""))
     except ValueError:
         raise AppError(403, "FORBIDDEN", "Choose a workspace") from None
-    membership = membership_repository.get(db, organization_id, user.id)
+    membership = membership_repository.get(db, organization_id, user_id)
     if membership is None or not membership.is_active:
         raise AppError(403, "FORBIDDEN", "You are not a member of this workspace")
     return membership

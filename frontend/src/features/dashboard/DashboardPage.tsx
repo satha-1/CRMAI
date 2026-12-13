@@ -4,13 +4,14 @@ import { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { ArrowDown, ArrowUp, Bot, CalendarClock, ShieldAlert } from 'lucide-react';
 import { RoleFocus } from './RoleFocus';
+import { FEATURES } from '@/lib/features';
 import { isExecutive } from '@/auth/permissions';
 import { useAuth } from '@/auth/AuthProvider';
 import { useCustomers, useDashboard, useEscalations, useFollowUps } from '@/api/queries';
 import type { LeadStatus } from '@/api/types';
 import { Avatar, Badge, Card, EmptyState, Loading, PageHeader } from '@/components/ui';
 import { BarRows, Legend, LineChart, Sparkline } from '@/components/charts';
-import { ago, dateTime, duration, isoDate, leadColor, leadLabel, pct, priorityTone, reasonLabel } from '@/lib/format';
+import { BOARD_STAGES, ago, dateTime, duration, isoDate, leadColor, leadLabel, pct, priorityTone, reasonLabel } from '@/lib/format';
 
 export const RANGES = { 7: 'Last 7 days', 14: 'Last 14 days', 30: 'Last 30 days' } as const;
 export type RangeKey = keyof typeof RANGES;
@@ -47,7 +48,7 @@ function Kpi({ label, value, delta, good = true, spark, color }: { label: string
   );
 }
 
-const STAGES: LeadStatus[] = ['new', 'contacted', 'qualified', 'site_visit', 'negotiation', 'converted', 'lost'];
+const STAGES: LeadStatus[] = [...BOARD_STAGES, 'lost'];
 
 export function DashboardPage() {
   const { org, role, me, has } = useAuth();
@@ -55,7 +56,7 @@ export function DashboardPage() {
   const range = useRange(14);
   const { data: d, isLoading } = useDashboard(range.from, range.to, has('analytics.read'));
   const { data: esc } = useEscalations({ status: 'open,assigned,in_progress' }, has('escalation.read'));
-  const endOfDay = new Date(); endOfDay.setHours(23, 59, 59);
+  const endOfDay = new Date(); endOfDay.setHours(23, 59, 59, 999);
   const { data: fu } = useFollowUps({ status: 'scheduled', due_before: endOfDay.toISOString(), assignee: exec ? 'me' : undefined });
   const { data: customers } = useCustomers();
   const nav = useNavigate();
@@ -82,10 +83,10 @@ export function DashboardPage() {
       <PageHeader
         title={exec ? 'My day' : 'Overview'}
         sub={`Good ${new Date().getHours() < 12 ? 'morning' : 'afternoon'}, ${firstName}. Here's what's happening at ${org?.name}.`}
-        actions={has('analytics.read') && <RangeSelect value={range.days} onChange={range.setDays} />}
+        actions={FEATURES.analytics && has('analytics.read') && <RangeSelect value={range.days} onChange={range.setDays} />}
       />
       <RoleFocus />
-      {!has('analytics.read') ? null : isLoading || !d ? <Card><Loading /></Card> : (
+      {!FEATURES.analytics || !has('analytics.read') ? null : isLoading || !d ? <Card><Loading /></Card> : (
         <>
           <div className="grid g-4">
             <Kpi label="Leads created" value={String(d.leads_created)} delta={`${half(leads) >= 0 ? '+' : ''}${half(leads)}%`} good={half(leads) >= 0} spark={leads} color="#14a38b" />
@@ -124,8 +125,8 @@ export function DashboardPage() {
         </>
       )}
 
-      <div className={has('escalation.read') ? 'grid g-2' : 'grid'}>
-        {has('escalation.read') && <Card title={<div className="row"><ShieldAlert size={18} color="var(--red)" /><h2>Escalations needing attention</h2></div>} actions={<Link to="/escalations" className="small">Open queue</Link>} pad={false}>
+      <div className={FEATURES.escalations && has('escalation.read') ? 'grid g-2' : 'grid'}>
+        {FEATURES.escalations && has('escalation.read') && <Card title={<div className="row"><ShieldAlert size={18} color="var(--red)" /><h2>Escalations needing attention</h2></div>} actions={<Link to="/escalations" className="small">Open queue</Link>} pad={false}>
           {!esc?.items.length ? <EmptyState title="Queue is clear" body="No active escalations." /> : (
             <div className="table-wrap">
               <table className="table">

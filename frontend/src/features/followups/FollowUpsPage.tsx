@@ -42,7 +42,7 @@ export function FollowUpsPage() {
   const [scope, setScope] = useState<'mine' | 'all'>('mine');
   const [selected, setSelected] = useState<string | null>(null);
   const [creating, setCreating] = useState(false);
-  const { data, isLoading } = useFollowUps({ assignee: scope === 'mine' ? 'me' : undefined });
+  const { data, isLoading, error } = useFollowUps({ assignee: scope === 'mine' ? 'me' : undefined });
   const { data: customers } = useCustomers();
   const cname = useMemo(() => new Map(customers?.items.map((c) => [c.id, c.full_name])), [customers]);
   const complete = useCompleteFollowUp();
@@ -76,7 +76,7 @@ export function FollowUpsPage() {
       <Segmented value={scope} onChange={setScope} options={[{ value: 'mine', label: 'My follow-ups' }, { value: 'all', label: 'All follow-ups' }]} />
       <div className="grid g-side-main" style={{ alignItems: 'start' }}>
         <section className="card card-pad stack">
-          {isLoading ? <Loading /> : !items.length ? <EmptyState icon={<CalendarClock />} title="No follow-ups" /> : (
+          {isLoading ? <Loading /> : error && !data ? <EmptyState title="Could not load follow-ups" body={errorMessage(error)} /> : !items.length ? <EmptyState icon={<CalendarClock />} title="No follow-ups" /> : (
             <>
               <Group title="Overdue" items={groups.Overdue} render={row} />
               <Group title="Today" items={groups.Today} render={row} />

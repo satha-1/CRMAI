@@ -13,12 +13,25 @@ class AccountIn(BaseModel):
     full_name: Name
     # Only needed for a new account. An existing account keeps its own password.
     password: str | None = Field(default=None, max_length=128)
-    role: str
 
 
 class AccountOut(BaseModel):
     id: uuid.UUID
     created: bool
+
+
+class UserLookupIn(BaseModel):
+    ids: list[uuid.UUID] = Field(max_length=500)
+
+
+class UserOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: uuid.UUID
+    email: str
+    full_name: str
+    is_active: bool
+    created_at: datetime
 
 
 class LoginIn(BaseModel):
@@ -61,8 +74,6 @@ class ChannelOut(BaseModel):
 
 
 class OrganizationOut(BaseModel):
-    model_config = ConfigDict(from_attributes=True)
-
     id: uuid.UUID
     name: str
     industry: str
@@ -83,6 +94,6 @@ class MeOut(BaseModel):
     id: uuid.UUID
     email: str
     full_name: str
-    role: str
+    role: str | None
     permissions: list[str]
     memberships: list[MembershipOut]

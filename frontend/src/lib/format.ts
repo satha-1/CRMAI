@@ -1,3 +1,4 @@
+import { FEATURES } from '@/lib/features';
 import type {
   CallOutcome, ChannelCode, ConversationStatus, Temperature, VisitOutcome, VisitStatus, EscalationReason, EscalationStatus, FollowUpStatus, LeadStatus, Priority, TaskStatus,
 } from '@/api/types';
@@ -53,7 +54,9 @@ export const isoDate = (d: Date) => d.toISOString().slice(0, 10);
 export const humanize = (s: string) => s.replace(/_/g, ' ').replace(/^\w/, (c) => c.toUpperCase());
 
 type Tone = 'blue' | 'teal' | 'purple' | 'amber' | 'red' | 'green' | 'gray';
-export const LEAD_STATUSES: LeadStatus[] = ['new', 'contacted', 'qualified', 'site_visit', 'negotiation', 'converted', 'lost', 'unqualified'];
+// crm-service only knows these stages; site_visit and negotiation exist on the mock API only.
+export const BOARD_STAGES: LeadStatus[] = FEATURES.leadStages ? ['new', 'contacted', 'qualified', 'site_visit', 'negotiation', 'converted'] : ['new', 'contacted', 'qualified', 'converted'];
+export const LEAD_STATUSES: LeadStatus[] = FEATURES.leadStages ? ['new', 'contacted', 'qualified', 'site_visit', 'negotiation', 'converted', 'lost', 'unqualified'] : ['new', 'contacted', 'qualified', 'converted', 'lost', 'unqualified'];
 export const leadLabel: Record<LeadStatus, string> = {
   new: 'New', contacted: 'Called', qualified: 'With sales', site_visit: 'Site visit', negotiation: 'Negotiation',
   converted: 'Converted', lost: 'Lost', unqualified: 'Unqualified',

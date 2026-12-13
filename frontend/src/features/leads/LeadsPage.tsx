@@ -8,12 +8,13 @@ import { useCustomers, useLeads, useUpdateLead, useUsers } from '@/api/queries';
 import { errorMessage } from '@/api/client';
 import type { Lead, LeadStatus } from '@/api/types';
 import { Avatar, Badge, Card, EmptyState, Loading, PageHeader, Segmented, useToast } from '@/components/ui';
-import { LEAD_STATUSES, dateShort, leadColor, leadLabel, leadTone, money } from '@/lib/format';
+import { BOARD_STAGES, LEAD_STATUSES, dateShort, leadColor, leadLabel, leadTone, money } from '@/lib/format';
 import { TempBadge } from '@/components/leadBits';
 import { isExecutive } from '@/auth/permissions';
 import { LeadFormModal } from './LeadForm';
+import { FEATURES } from '@/lib/features';
 
-const BOARD: LeadStatus[] = ['new', 'contacted', 'qualified', 'site_visit', 'negotiation', 'converted'];
+const BOARD = BOARD_STAGES;
 const ALL: LeadStatus[] = LEAD_STATUSES;
 const LABEL = leadLabel;
 const COL_HELP: Partial<Record<LeadStatus, string>> = {
@@ -26,7 +27,7 @@ export function LeadsPage() {
   const [owner, setOwner] = useState('');
   const [status, setStatus] = useState('');
   const [creating, setCreating] = useState(false);
-  const { data, isLoading } = useLeads({ assignee: owner || undefined });
+  const { data, isLoading, error } = useLeads({ assignee: owner || undefined });
   const { data: customers } = useCustomers();
   const { data: users } = useUsers();
   const update = useUpdateLead();
@@ -69,7 +70,7 @@ export function LeadsPage() {
         <Segmented value={view} onChange={setView} options={[{ value: 'board', label: <><Columns3 />Board</> }, { value: 'list', label: <><List />List</> }]} />
       </div>
 
-      {isLoading ? <Card><Loading /></Card> : view === 'board' ? (
+      {isLoading ? <Card><Loading /></Card> : error && !data ? <Card><EmptyState title="Could not load leads" body={errorMessage(error)} /></Card> : view === 'board' ? (
         <div className="board">
           {BOARD.map((s) => {
             const col = leads.filter((l) => l.status === s);
@@ -108,7 +109,7 @@ export function LeadsPage() {
           {!leads.length ? <EmptyState title="No leads" body={`Leads appear when the AI captures interest in a ${org?.product_label}, or when staff add one.`} /> : (
             <div className="table-wrap">
               <table className="table">
-                <thead><tr><th>Lead</th><th>Customer</th><th>Stage</th><th>Temperature</th><th>Value</th><th>Marketing</th><th>Sales</th><th>Source</th><th>Created</th></tr></thead>
+                <thead><tr><th>Lead</th><th>Customer</th><th>Stage</th>{FEATURES.calls && <th>Temperature</th>}<th>Value</th>{FEATURES.leadAssignment ? <><th>Marketing</th><th>Sales</th></> : <th>Owner</th>}<th>Source</th><th>Created</th></tr></thead>
                 <tbody>
                   {leads.map((l) => (
                     <tr key={l.id} className="clickable" onClick={() => nav(`/leads/${l.id}`)}>
@@ -121,10 +122,14 @@ export function LeadsPage() {
                           </select>
                         ) : <Badge tone={leadTone[l.status]}>{LABEL[l.status]}</Badge>}
                       </td>
-                      <td><TempBadge t={l.temperature} empty="—" /></td>
+                      {FEATURES.calls && <td><TempBadge t={l.temperature} empty="—" /></td>}
                       <td>{money(l.estimated_value)}</td>
-                      <td>{l.marketing_user_id ? uname.get(l.marketing_user_id) : <span className="muted">—</span>}</td>
-                      <td>{l.sales_user_id ? uname.get(l.sales_user_id) : <span className="muted">—</span>}</td>
+                      {FEATURES.leadAssignment ? (
+                        <>
+                          <td>{l.marketing_user_id ? uname.get(l.marketing_user_id) : <span className="muted">—</span>}</td>
+                          <td>{l.sales_user_id ? uname.get(l.sales_user_id) : <span className="muted">—</span>}</td>
+                        </>
+                      ) : <td>{l.assigned_user_id ? uname.get(l.assigned_user_id) : <span className="muted">—</span>}</td>}
                       <td>{l.created_actor_type === 'ai_agent' ? <Badge tone="purple"><Bot size={12} />AI agent</Badge> : <Badge>Staff</Badge>}</td>
                       <td className="nowrap">{dateShort(l.created_at)}</td>
                     </tr>

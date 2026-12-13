@@ -12,7 +12,8 @@ from app.api.deps import get_db
 from app.db.session import engine
 from app.main import app
 from app.services import auth_client
-from tests.conftest import ISSUER, insert_company, insert_membership, insert_user, token_for
+from app.repositories import membership_repository
+from tests.conftest import ACCOUNTS, ISSUER, insert_company, insert_membership, insert_user, token_for
 
 STAFF = {"full_name": "Sathsara", "email": "Sathsara@Acme.example", "password": "temporary-pass", "role": "marketing_manager"}
 
@@ -82,7 +83,7 @@ def test_add_staff_saves_to_the_database_and_shows_in_the_list(company, accounts
 
 def test_add_staff_passes_the_password_only_to_auth_service(company, accounts):
     company.add()
-    assert accounts == [{"email": "sathsara@acme.example", "full_name": "Sathsara", "password": "temporary-pass", "role": "marketing_manager"}]
+    assert accounts == [{"email": "sathsara@acme.example", "full_name": "Sathsara", "password": "temporary-pass"}]
 
 
 def test_list_shows_people_from_this_company_only(client, company, accounts):
@@ -166,8 +167,7 @@ def test_change_role_saves_and_clears_reporting_lines(company):
     response = company.patch(manager, role="sales_manager")
     assert response.status_code == 200, response.text
     assert response.json()["role"] == "sales_manager"
-    assert row("SELECT manager_id FROM memberships WHERE user_id = :u", u=executive)[0] is None
-    assert row("SELECT r.name FROM users u JOIN roles r ON r.id = u.role_id WHERE u.id = :u", u=manager)[0] == "sales_manager"
+    assert row("SELECT manager_user_id FROM memberships WHERE user_id = :u", u=executive)[0] is None
 
 
 def test_role_change_clears_their_own_manager(company):
@@ -202,7 +202,7 @@ def test_deactivate_and_reactivate(company):
     response = company.patch(member, is_active=False)
     assert response.json()["is_active"] is False
     assert row("SELECT is_active FROM memberships WHERE user_id = :u", u=member)[0] is False
-    assert row("SELECT is_active FROM users WHERE id = :u", u=member)[0] is True
+    assert ACCOUNTS[member]["is_active"] is True
     assert company.staff(member).status_code == 401
     assert company.patch(member, is_active=True).json()["is_active"] is True
     assert company.staff(member).status_code == 200
@@ -236,10 +236,9 @@ def test_null_role_or_status_are_refused(company):
 
 def test_password_and_name_cannot_be_changed_here(company):
     member = company.add_member("sales_manager")
-    before = row("SELECT full_name, password_hash FROM users WHERE id = :u", u=member)
+    before = dict(ACCOUNTS[member])
     company.patch(member, full_name="Renamed", password="hacked-password", email="new@evil.example")
-    after = row("SELECT full_name, password_hash FROM users WHERE id = :u", u=member)
-    assert tuple(after) == tuple(before)
+    assert ACCOUNTS[member] == before
 
 
 def test_admin_cannot_touch_staff_in_another_company(client, company):
@@ -331,3 +330,34 @@ def test_unreachable_database_returns_a_clean_error_and_no_connection_details(cl
 
 def test_health_checks_the_database(client):
     assert client.get("/health").json() == {"status": "ok", "service": "business"}
+
+
+def test_new_account_is_deleted_when_the_staff_record_cannot_be_saved(company, accounts, deleted_accounts, monkeypatch):
+    def broken(*args):
+        raise RuntimeError("database went away")
+
+    monkeypatch.setattr(membership_repository, "get_role", broken)
+    response = company.add()
+    assert response.status_code == 500
+    assert len(deleted_accounts) == 1
+    assert "sathsara@acme.example" not in [a["email"] for a in ACCOUNTS.values()]
+
+
+def test_existing_account_is_kept_when_joining_fails(client, company, accounts, deleted_accounts, monkeypatch):
+    other = Company(client, "Other")
+    other.add(email="shared@acme.example")
+    monkeypatch.setattr(membership_repository, "get_role", lambda *args: (_ for _ in ()).throw(RuntimeError("down")))
+    assert company.add(email="shared@acme.example", password=None).status_code == 500
+    assert deleted_accounts == []
+
+
+def test_conflict_does_not_delete_the_existing_account(company, accounts, deleted_accounts):
+    company.add()
+    assert company.add().status_code == 409
+    assert deleted_accounts == []
+
+
+def test_list_skips_an_account_deleted_in_auth_service(company):
+    member = company.add_member("sales_manager")
+    del ACCOUNTS[member]
+    assert str(member) not in [p["id"] for p in company.staff().json()["items"]]

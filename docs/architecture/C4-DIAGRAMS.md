@@ -1,7 +1,8 @@
 # C4 Diagrams
 
 **Architecture:** microservices behind a Kong API gateway ([ADR-011](../adr/ADR-011-microservices-kong-gateway.md), accepted 2026-12-03).  
-**Authentication:** built in-house in `auth-service`. No Keycloak or other external identity provider.
+**Authentication:** built in-house in `auth-service`. No Keycloak or other external identity provider. Kong checks each token's signature and expiry.  
+**Data:** one database per service ([ADR-012](../adr/ADR-012-database-per-service.md)). ER diagrams are in [docs/services](../services/).
 
 The diagrams follow the [C4 model](https://c4model.com): system context, containers, components, then deployment. Solid lines exist in the MVP. Dashed lines are planned, simulated, or waiting for a provider account.
 
@@ -66,7 +67,7 @@ flowchart TB
         console["<b>Staff console</b><br/>[Container: React, TypeScript, Vite]<br/>Inbox, customers, leads, calls,<br/>visits, knowledge, analytics, admin"]
         mobile["<b>Staff mobile app</b><br/>[Container: Expo]<br/>Inbox, customers, follow-ups,<br/>escalations"]
 
-        kong["<b>API gateway</b><br/>[Container: Kong, DB-less]<br/>Single entry point. Routes by path,<br/>checks the JWT signature, adds X-Request-ID"]
+        kong["<b>API gateway</b><br/>[Container: Kong, DB-less]<br/>Single entry point. Routes by path,<br/>checks JWT signature and expiry, adds X-Request-ID"]
 
         auth["<b>auth-service</b><br/>[Container: FastAPI]<br/>Accounts, passwords, login,<br/>RS256 tokens, permissions"]
         business["<b>business-service</b><br/>[Container: FastAPI]<br/>Companies, staff, roles,<br/>workspace settings"]
@@ -76,7 +77,15 @@ flowchart TB
         notify["<b>notification-service</b><br/>[Container: FastAPI]<br/>In-app and email alerts,<br/>follow-up and overdue scanners"]
         analytics["<b>analytics-service</b><br/>[Container: FastAPI]<br/>Read-only dashboards<br/>and team reports"]
 
-        db[("<b>Database</b><br/>[Container: PostgreSQL 16 + pgvector]<br/>Shared crmai database for now<br/>(open question 2)")]
+        subgraph pg["PostgreSQL 16 server: one database and one login per service"]
+            authDb[("<b>auth_db</b><br/>accounts, refresh tokens,<br/>sign-in audit")]
+            businessDb[("<b>business_db</b><br/>companies, memberships,<br/>roles, permissions")]
+            crmDb[("<b>crm_db</b><br/>customers, leads, timeline,<br/>follow-ups, tasks, calls, visits")]
+            omniDb[("<b>omnichannel_db</b><br/>conversations, messages,<br/>escalations")]
+            aiDb[("<b>ai_db</b> + pgvector<br/>AI actions, knowledge,<br/>embeddings")]
+            notifyDb[("<b>notification_db</b><br/>notifications, reminders")]
+            analyticsDb[("<b>analytics_db</b><br/>daily metric snapshots")]
+        end
     end
 
     llm["<b>LLM provider</b><br/>[External system]"]
@@ -101,16 +110,23 @@ flowchart TB
     kong -.->|"/notifications"| notify
     kong -.->|"/analytics"| analytics
 
-    business -->|"Creates login accounts<br/>POST /internal/accounts"| auth
+    business -->|"Creates, looks up and<br/>deletes accounts [internal HTTP]"| auth
+    auth -->|"Memberships, role, permissions<br/>on login and /me [internal HTTP]"| business
     omni -.->|"Runs an agent turn<br/>[internal HTTP, open question 4]"| ai
     ai -.->|"Tool calls: customer, lead,<br/>follow-up, task [internal HTTP]"| crm
     ai -.->|"Sends reply, escalates"| omni
     crm -.->|"Follow-up and task events"| notify
     omni -.->|"Escalation events"| notify
 
-    auth & business --> db
-    crm & omni & ai & notify -.-> db
-    analytics -.->|"Reads only"| db
+    auth --> authDb
+    business --> businessDb
+    crm -.-> crmDb
+    omni -.-> omniDb
+    ai -.-> aiDb
+    notify -.-> notifyDb
+    analytics -.-> analyticsDb
+    crm & omni -.->|"Reminders for follow-ups<br/>and escalation SLAs"| notify
+    analytics -.->|"Nightly: daily counts<br/>[internal HTTP]"| crm & omni & ai
 
     ai -.->|"HTTPS/JSON"| llm
     notify -.->|"SMTP"| mail
@@ -121,12 +137,12 @@ flowchart TB
     classDef planned fill:#85bbf0,stroke:#5d82a8,color:#000
     classDef external fill:#999,stroke:#6b6b6b,color:#fff
     class customer,staff person
-    class widget,console,kong,auth,business,db built
-    class mobile,crm,omni,ai,notify,analytics planned
+    class widget,console,kong,auth,business,authDb,businessDb built
+    class mobile,crm,omni,ai,notify,analytics,crmDb,omniDb,aiDb,notifyDb,analyticsDb planned
     class llm,mail,meta external
 ```
 
-Every service checks the token again and checks its expiry, because Kong does not check expiry and only the service can return `AUTH_EXPIRED`. How services other than `auth-service` load permissions is open question 5.
+Kong rejects missing, forged and expired tokens. Every service checks the token again, so a request that skips Kong is still refused. No service reads another service's database; it asks that service over internal HTTP, which Kong does not expose. A message broker is added only when Inbox → AI agent is built (ADR-012).
 
 ## Level 3: Components
 
@@ -138,36 +154,40 @@ Every service uses the same layers: `api` → `services` → `repositories` → 
 flowchart TB
     kong["<b>Kong</b><br/>[Container]"]
     business["<b>business-service</b><br/>[Container]"]
-    db[("<b>Database</b><br/>[Container]")]
+    db[("<b>auth_db</b><br/>[Database]")]
 
     subgraph auth["auth-service"]
         authApi["<b>Auth endpoints</b><br/>[FastAPI router]<br/>login, refresh, logout,<br/>signup, /auth/me"]
         usersApi["<b>User endpoints</b><br/>[FastAPI router]<br/>Account lookups"]
-        internalApi["<b>Internal endpoints</b><br/>[FastAPI router]<br/>POST /internal/accounts.<br/>Not routed by Kong"]
+        internalApi["<b>Internal endpoints</b><br/>[FastAPI router]<br/>Create, delete and look up accounts.<br/>Not routed by Kong"]
         deps["<b>Auth dependencies</b><br/>[FastAPI deps]<br/>Verifies token and expiry,<br/>require_permission"]
-        authSvc["<b>AuthService</b><br/>[Python]<br/>Login, refresh rotation,<br/>logout, account creation"]
+        authSvc["<b>AuthService</b><br/>[Python]<br/>Login, refresh rotation, logout,<br/>signup with compensation"]
+        businessClient["<b>BusinessClient</b><br/>[HTTP client]<br/>Gets memberships, role, permissions;<br/>creates the company at signup"]
+        auditRepo["<b>Audit log</b><br/>[SQLAlchemy]<br/>auth_audit_logs"]
         security["<b>Security</b><br/>[core]<br/>Password hashing, RS256 signing<br/>with the private key"]
         rate["<b>Rate limiter</b><br/>[core]<br/>In-memory login limits<br/>(open question 7)"]
         userRepo["<b>UserRepository</b><br/>[SQLAlchemy]"]
         tokenRepo["<b>TokenRepository</b><br/>[SQLAlchemy]<br/>Refresh tokens"]
-        migrations["<b>Migrations</b><br/>[Alembic]<br/>Runs all shared-database migrations"]
+        migrations["<b>Migrations</b><br/>[Alembic]<br/>auth_db only"]
     end
 
     kong --> authApi & usersApi
-    business -->|"POST /internal/accounts"| internalApi
+    business -->|"/internal/accounts,<br/>/internal/users/lookup"| internalApi
     authApi --> rate
     authApi & usersApi & internalApi --> deps
     authApi & internalApi --> authSvc
     usersApi --> userRepo
     authSvc --> security
-    authSvc --> userRepo & tokenRepo
-    userRepo & tokenRepo --> db
+    authSvc --> userRepo & tokenRepo & auditRepo
+    authSvc --> businessClient
+    businessClient -->|"/internal/users/{id}/access,<br/>/internal/workspaces"| business
+    userRepo & tokenRepo & auditRepo --> db
     migrations --> db
 
     classDef built fill:#1168bd,stroke:#0b4884,color:#fff
     classDef comp fill:#85bbf0,stroke:#5d82a8,color:#000
     class kong,business,db built
-    class authApi,usersApi,internalApi,deps,authSvc,security,rate,userRepo,tokenRepo,migrations comp
+    class authApi,usersApi,internalApi,deps,authSvc,businessClient,auditRepo,security,rate,userRepo,tokenRepo,migrations comp
 ```
 
 ### business-service (built)
@@ -176,16 +196,19 @@ flowchart TB
 flowchart TB
     kong["<b>Kong</b><br/>[Container]"]
     auth["<b>auth-service</b><br/>[Container]"]
-    db[("<b>Database</b><br/>[Container]")]
+    db[("<b>business_db</b><br/>[Database]")]
 
     subgraph business["business-service"]
         orgApi["<b>Organization endpoints</b><br/>[FastAPI router]<br/>/api/v1/organizations"]
         staffApi["<b>Staff endpoints</b><br/>[FastAPI router]<br/>/api/v1/users"]
-        deps["<b>Auth dependencies</b><br/>[FastAPI deps]<br/>Verifies token and expiry"]
+        deps["<b>Auth dependencies</b><br/>[FastAPI deps]<br/>Verifies token and expiry,<br/>require_permission"]
+        internalApi["<b>Internal endpoints</b><br/>[FastAPI router]<br/>/internal/users/{id}/access,<br/>/internal/workspaces. Not routed by Kong"]
+        accessSvc["<b>AccessService</b><br/>[Python]<br/>Memberships, role and<br/>permissions for one person"]
         orgSvc["<b>OrganizationService</b><br/>[Python]<br/>Company and workspace settings"]
         staffSvc["<b>StaffService</b><br/>[Python]<br/>Invite staff, assign roles"]
-        authClient["<b>AuthClient</b><br/>[HTTP client]<br/>Asks auth-service to create<br/>accounts. Never sees passwords"]
+        authClient["<b>AuthClient</b><br/>[HTTP client]<br/>Creates, looks up and deletes<br/>accounts. Never sees passwords"]
         repos["<b>Repositories</b><br/>[SQLAlchemy]"]
+        migrations["<b>Migrations</b><br/>[Alembic]<br/>business_db, seeds roles"]
     end
 
     kong --> orgApi & staffApi
@@ -193,14 +216,17 @@ flowchart TB
     orgApi --> orgSvc
     staffApi --> staffSvc
     staffSvc --> authClient
-    authClient -->|"POST /internal/accounts"| auth
-    orgSvc & staffSvc --> repos
+    authClient -->|"create, lookup, delete<br/>(compensation)"| auth
+    auth -->|"Login and /me"| internalApi
+    internalApi --> accessSvc & orgSvc
+    orgSvc & staffSvc & accessSvc --> repos
     repos --> db
+    migrations --> db
 
     classDef built fill:#1168bd,stroke:#0b4884,color:#fff
     classDef comp fill:#85bbf0,stroke:#5d82a8,color:#000
     class kong,auth,db built
-    class orgApi,staffApi,deps,orgSvc,staffSvc,authClient,repos comp
+    class orgApi,staffApi,deps,internalApi,accessSvc,orgSvc,staffSvc,authClient,repos,migrations comp
 ```
 
 ### crm-service (planned)
@@ -213,7 +239,7 @@ flowchart TB
     ai["<b>ai-service</b><br/>[Container]"]
     omni["<b>omnichannel-service</b><br/>[Container]"]
     notify["<b>notification-service</b><br/>[Container]"]
-    db[("<b>Database</b><br/>[Container]")]
+    db[("<b>crm_db</b><br/>[Database]")]
 
     subgraph crm["crm-service"]
         api["<b>CRM endpoints</b><br/>[FastAPI routers]<br/>customers, leads, follow-ups,<br/>tasks, calls, visits, timeline"]
@@ -254,7 +280,7 @@ flowchart TB
     ai["<b>ai-service</b><br/>[Container]"]
     crm["<b>crm-service</b><br/>[Container]"]
     notify["<b>notification-service</b><br/>[Container]"]
-    db[("<b>Database</b><br/>[Container]")]
+    db[("<b>omnichannel_db</b><br/>[Database]")]
     mail["<b>Email provider</b><br/>[External]"]
     meta["<b>Meta platforms</b><br/>[External]"]
 
@@ -303,7 +329,7 @@ flowchart TB
     kong["<b>Kong</b><br/>[Container]"]
     omni["<b>omnichannel-service</b><br/>[Container]"]
     crm["<b>crm-service</b><br/>[Container]"]
-    db[("<b>Database + pgvector</b><br/>[Container]")]
+    db[("<b>ai_db + pgvector</b><br/>[Database]")]
     llm["<b>LLM provider</b><br/>[External]"]
 
     subgraph ai["ai-service"]
@@ -347,15 +373,15 @@ flowchart TB
     kong["<b>Kong</b><br/>[Container]"]
     crm["<b>crm-service</b><br/>[Container]"]
     omni["<b>omnichannel-service</b><br/>[Container]"]
-    db[("<b>Database</b><br/>[Container]")]
+    db[("<b>notification_db</b><br/>[Database]")]
     mail["<b>Email provider</b><br/>[External]"]
 
     subgraph notify["notification-service"]
         api["<b>Notification endpoints</b><br/>[FastAPI + WebSocket]<br/>/notifications: list, mark read"]
-        events["<b>Event intake</b><br/>[FastAPI, internal]<br/>Events from other services"]
+        events["<b>Event intake</b><br/>[FastAPI, internal]<br/>Events and reminders<br/>from other services"]
         notifSvc["<b>NotificationService</b><br/>Creates in-app alerts,<br/>sends optional email"]
-        scanner["<b>Follow-up scanner</b><br/>[Background job]<br/>Due and missed follow-ups"]
-        overdue["<b>Overdue checker</b><br/>[Background job]<br/>Escalation SLA warnings"]
+        scanner["<b>Follow-up scanner</b><br/>[Background job]<br/>Due reminders for follow-ups"]
+        overdue["<b>Overdue checker</b><br/>[Background job]<br/>Escalation SLA reminders"]
         repos["<b>Repositories</b><br/>[SQLAlchemy]"]
     end
 
@@ -377,30 +403,34 @@ flowchart TB
     class mail external
 ```
 
-Run one replica of this service only. Two would run the scanners twice and send duplicate alerts.
+The scanners read only the `reminders` table here, never crm or omnichannel data. Run one replica of this service only. Two would run the scanners twice and send duplicate alerts.
 
 ### analytics-service (planned)
 
 ```mermaid
 flowchart TB
     kong["<b>Kong</b><br/>[Container]"]
-    db[("<b>Database</b><br/>[Container]")]
+    db[("<b>analytics_db</b><br/>[Database]")]
+    services["<b>crm, omnichannel, ai</b><br/>[Containers]"]
 
     subgraph analytics["analytics-service"]
         api["<b>Analytics endpoints</b><br/>[FastAPI]<br/>/analytics: overview, agents"]
         metrics["<b>MetricsService</b><br/>Date range and role filters"]
-        queries["<b>Report queries</b><br/>[SQL, read-only]<br/>Leads, conversations, escalations,<br/>AI actions, team performance"]
+        queries["<b>Report queries</b><br/>[SQL]<br/>Read metric_snapshots"]
+        collector["<b>Nightly collector</b><br/>[Background job]<br/>Asks each service for<br/>yesterday's counts"]
     end
 
     kong --> api
     api --> metrics
     metrics --> queries
-    queries -->|"Reads only"| db
+    queries --> db
+    collector -->|"Daily counts [internal HTTP]"| services
+    collector -->|"Writes snapshots"| db
 
     classDef ext fill:#1168bd,stroke:#0b4884,color:#fff
     classDef comp fill:#85bbf0,stroke:#5d82a8,color:#000
-    class kong,db ext
-    class api,metrics,queries comp
+    class kong,db,services ext
+    class api,metrics,queries,collector comp
 ```
 
 ## Dynamic view: a customer message answered by the AI
@@ -459,14 +489,14 @@ flowchart TB
             ai["ai-service"]
             notify["notification-service<br/>(one replica)"]
             analytics["analytics-service"]
-            db[("postgres<br/>pgvector/pgvector:pg16<br/>volume: postgres-data")]
+            db[("postgres<br/>pgvector/pgvector:pg16<br/>7 databases, one login each<br/>volume: postgres-data")]
         end
         keys["<b>jwt keys</b><br/>[Docker secrets]<br/>Private key: auth-service only.<br/>Public key: Kong and services"]
     end
 
     browser --> kong & web
     kong --> auth & business & crm & omni & ai & notify & analytics
-    auth & business & crm & omni & ai & notify & analytics --> db
+    auth & business & crm & omni & ai & notify & analytics -->|"own database only"| db
     ai --> llm
     notify & omni --> mail
     keys -.-> auth & kong
@@ -479,4 +509,4 @@ flowchart TB
     class browser,llm,mail external
 ```
 
-TLS, CORS and gateway rate limiting are not configured yet (ADR-011, Consequences).
+`postgres/init` creates each service's database and login on a new volume. TLS, CORS and gateway rate limiting are not configured yet (ADR-011, Consequences).

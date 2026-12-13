@@ -5,6 +5,10 @@ import { useAuth } from '@/auth/AuthProvider';
 import { USE_MOCK, errorMessage } from '@/api/client';
 import { Field } from '@/components/ui';
 
+// Demo accounts from scripts/seed-dev-users.py and the mock API. Shown only in `npm run dev` and mock mode,
+// never in a production build, because the password is public.
+const SHOW_DEMO = USE_MOCK || import.meta.env.DEV;
+const DEMO_PASSWORD = 'password123';
 const DEMO = [
   { email: 'admin@crmai.example', label: 'Admin · team & roles' },
   { email: 'marketing.manager@crmai.example', label: 'Marketing manager' },
@@ -38,14 +42,14 @@ export function LoginPage() {
   const [busy, setBusy] = useState(false);
   if (me) return <Navigate to="/" replace />;
 
-  const submit = async (e: React.FormEvent) => {
-    e.preventDefault();
+  const signIn = async (address: string, secret: string) => {
     setBusy(true); setErr('');
     try {
-      await login(email, password);
+      await login(address, secret);
       nav(loc.state?.from ?? '/', { replace: true });
     } catch (x) { setErr(errorMessage(x)); } finally { setBusy(false); }
   };
+  const submit = (e: React.FormEvent) => { e.preventDefault(); signIn(email, password); };
 
   return (
     <div className="auth">
@@ -61,12 +65,12 @@ export function LoginPage() {
           {err && <div className="alert alert-error" role="alert">{err}</div>}
           <button className="btn btn-primary" disabled={busy}>{busy ? 'Signing in…' : 'Sign in'}</button>
           <p className="muted" style={{ textAlign: 'center' }}>New company? <Link to="/signup">Create a workspace</Link></p>
-          {USE_MOCK && (
+          {SHOW_DEMO && (
             <div className="card card-pad stack-sm" style={{ background: 'var(--surface-2)' }}>
-              <span className="strong small">Demo accounts (password: password123)</span>
+              <span className="strong small">Demo accounts: click one to sign in (password: {DEMO_PASSWORD})</span>
               {DEMO.map((d) => (
                 <button type="button" key={d.email} className="btn btn-sm" style={{ justifyContent: 'space-between' }}
-                  onClick={() => { setEmail(d.email); setPassword('password123'); }}>
+                  disabled={busy} onClick={() => { setEmail(d.email); setPassword(DEMO_PASSWORD); signIn(d.email, DEMO_PASSWORD); }}>
                   <span>{d.email}</span><span className="muted">{d.label}</span>
                 </button>
               ))}

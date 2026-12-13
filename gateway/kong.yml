@@ -32,6 +32,14 @@ services:
           - ~/api/v1/auth/(login|refresh|signup|health)$
         regex_priority: 1
         strip_path: false
+        plugins:
+          # Per-IP cap on the open routes: slows password guessing across many emails and signup spam.
+          # shortcut: "local" counts per Kong node, switch to the redis policy with more than one Kong.
+          - name: rate-limiting
+            config:
+              minute: 30
+              limit_by: ip
+              policy: local
       - name: auth-protected-routes
         # Regex, because a plain prefix would also match lookalikes such as /api/v1/authx.
         paths:
@@ -43,10 +51,9 @@ services:
             config:
               # The token goes in the Authorization header only, never in the URL.
               uri_param_names: []
-              # Expiry is left to the service, which returns the AUTH_EXPIRED error that tells
-              # clients to refresh. Kong's own expiry response does not have that code.
-              # So every service behind this plugin must check expiry.
-              claims_to_verify: []
+              # Kong rejects expired tokens with 401 {"exp": "token expired"}. The frontend treats that
+              # body like AUTH_EXPIRED and refreshes. Services still check expiry themselves.
+              claims_to_verify: [exp]
 
   - name: business-service
     url: http://business-service:8000
@@ -60,4 +67,41 @@ services:
           - name: jwt
             config:
               uri_param_names: []
-              claims_to_verify: []
+              claims_to_verify: [exp]
+
+  - name: crm-service
+    url: http://crm-service:8000
+    routes:
+      - name: crm-routes
+        paths:
+          - ~/api/v1/(customers|leads|followups|tasks|calls|visits)(/|$)
+        strip_path: false
+        plugins:
+          - name: jwt
+            config:
+              uri_param_names: []
+              claims_to_verify: [exp]
+
+  - name: omnichannel-service
+    url: http://omnichannel-service:8000
+    routes:
+      - name: omnichannel-routes
+        paths:
+          - ~/api/v1/(conversations|messages|escalations)(/|$)
+        strip_path: false
+        plugins:
+          - name: jwt
+            config:
+              uri_param_names: []
+              claims_to_verify: [exp]
+      # The website chat widget: visitors have no token. The service checks the X-Widget-Key header.
+      - name: widget-public-routes
+        paths:
+          - ~/api/v1/widget(/|$)
+        strip_path: false
+        plugins:
+          - name: cors
+            config:
+              origins: ["*"]
+              methods: [GET, POST, OPTIONS]
+              headers: [Content-Type, X-Widget-Key]

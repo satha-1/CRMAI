@@ -15,7 +15,7 @@ export function TasksPage() {
   const [scope, setScope] = useState<'mine' | 'all'>('mine');
   const [selected, setSelected] = useState<string | null>(null);
   const [creating, setCreating] = useState(false);
-  const { data, isLoading } = useTasks({ assignee: scope === 'mine' ? 'me' : undefined });
+  const { data, isLoading, error } = useTasks({ assignee: scope === 'mine' ? 'me' : undefined });
   const { data: customers } = useCustomers();
   const cname = useMemo(() => new Map(customers?.items.map((c) => [c.id, c.full_name])), [customers]);
   const update = useUpdateTask();
@@ -52,7 +52,7 @@ export function TasksPage() {
       <Segmented value={scope} onChange={setScope} options={[{ value: 'mine', label: 'My tasks' }, { value: 'all', label: 'All tasks' }]} />
       <div className="grid g-side-main" style={{ alignItems: 'start' }}>
         <section className="card card-pad stack">
-          {isLoading ? <Loading /> : !items.length ? <EmptyState icon={<CheckSquare />} title="No tasks" /> : (
+          {isLoading ? <Loading /> : error && !data ? <EmptyState title="Could not load tasks" body={errorMessage(error)} /> : !items.length ? <EmptyState icon={<CheckSquare />} title="No tasks" /> : (
             <>
               <Group title="Overdue" items={g.Overdue} render={row} />
               <Group title="Today" items={g.Today} render={row} />

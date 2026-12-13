@@ -10,6 +10,7 @@ import { errorMessage } from '@/api/client';
 import type { LeadStatus } from '@/api/types';
 import { Badge, Card, EmptyState, Loading, useToast } from '@/components/ui';
 import { Timeline } from '@/components/Timeline';
+import { FEATURES } from '@/lib/features';
 import { LEAD_STATUSES, callOutcomeLabel, channelName, dateShort, dateTime, followTone, humanize, leadLabel, money, visitOutcomeLabel, visitStatusTone } from '@/lib/format';
 import { LeadFormModal } from './LeadForm';
 import { FollowUpModal } from '../followups/FollowUpsPage';
@@ -57,7 +58,7 @@ export function LeadDetailPage() {
       </div>
       <nav className="small" aria-label="Breadcrumb"><Link to="/leads">Pipeline</Link> <span className="muted">/ {lead.title}</span></nav>
       <div className="page-head">
-        <div className="row wrap"><h1>{lead.title}</h1><StageBadge s={lead.status} /><TempBadge t={lead.temperature} /></div>
+        <div className="row wrap"><h1>{lead.title}</h1><StageBadge s={lead.status} />{FEATURES.calls && <TempBadge t={lead.temperature} />}</div>
         {has('lead.write') && (
           <div className="row wrap">
             {!closed && <button className="btn" onClick={() => setStatus('lost')}><XCircle /> Mark lost</button>}
@@ -75,7 +76,7 @@ export function LeadDetailPage() {
           <div className="row wrap" style={{ padding: '16px 20px', gap: 0, borderBottom: '1px solid var(--border)' }}>
             <Fact label="Estimated value"><span style={{ fontSize: 24, fontWeight: 800 }}>{money(lead.estimated_value)}</span></Fact>
             <Fact label="Customer"><Link to={`/customers/${lead.customer_id}`} className="row strong"><User size={16} />{customer?.full_name}</Link></Fact>
-            <Fact label="Temperature"><TempBadge t={lead.temperature} /></Fact>
+            {FEATURES.calls && <Fact label="Temperature"><TempBadge t={lead.temperature} /></Fact>}
             <Fact label="Created"><span className="row"><Calendar size={16} className="muted" />{dateShort(lead.created_at)}</span></Fact>
             <Fact label="Stage" last>
               {has('lead.write') ? (
@@ -114,56 +115,69 @@ export function LeadDetailPage() {
               {has('followup.write') && !closed && <button className="btn btn-outline-primary" onClick={() => setScheduling(true)}><CalendarPlus /> Schedule follow-up</button>}
             </div>
           </Card>
-          <Card title="Team on this lead">
-            <dl className="dl" style={{ gridTemplateColumns: '130px 1fr' }}>
-              <dt><PhoneCall />Marketing</dt>
-              <dd>{has('lead.assign.marketing') && !handedOver ? (
-                <select className="select" style={{ height: 32 }} value={lead.marketing_user_id ?? ''} onChange={(e) => reassign('marketing', e.target.value)} aria-label="Marketing executive">
-                  <option value="">Not assigned</option>
-                  {users?.items.filter((u) => u.role === 'marketing_executive').map((u) => <option key={u.id} value={u.id}>{u.full_name}</option>)}
-                </select>
-              ) : uname(lead.marketing_user_id) ?? <span className="muted">Not assigned</span>}</dd>
-              <dt><MapPin />Sales</dt>
-              <dd>{has('lead.assign.sales') && handedOver ? (
-                <select className="select" style={{ height: 32 }} value={lead.sales_user_id ?? ''} onChange={(e) => reassign('sales', e.target.value)} aria-label="Sales executive">
-                  <option value="">Not assigned</option>
-                  {users?.items.filter((u) => u.role === 'sales_executive').map((u) => <option key={u.id} value={u.id}>{u.full_name}</option>)}
-                </select>
-              ) : uname(lead.sales_user_id) ?? <span className="muted">{handedOver ? 'Not assigned' : 'Not handed over yet'}</span>}</dd>
-              <dt>Calls</dt><dd>{lead.call_count}{lead.next_call_at && <span className="muted small"> · callback {dateTime(lead.next_call_at)}</span>}</dd>
-              {lead.handed_over_at && <><dt>Handed over</dt><dd>{dateTime(lead.handed_over_at)}</dd></>}
-            </dl>
-            <div className="row wrap" style={{ marginTop: 12 }}>
-              {has('call.log') && !handedOver && <Link className="btn btn-sm btn-primary" to="/calls"><PhoneCall /> Open in calls</Link>}
-              {has('visit.manage') && handedOver && <Link className="btn btn-sm btn-primary" to="/visits"><MapPin /> Open in site visits</Link>}
-            </div>
-          </Card>
-          <Card title="Calls">
-            {!calls?.items.length ? <p className="muted">No calls yet.</p> : (
-              <div className="stack-sm">
-                {calls.items.map((c) => (
-                  <div key={c.id} className="ai-row">
-                    <div className="row-between"><span className="row"><span className="strong">{callOutcomeLabel[c.outcome]}</span>{c.temperature && <TempBadge t={c.temperature} />}{c.handed_over && <Badge tone="purple">Handed over</Badge>}</span><span className="muted small">{dateTime(c.created_at)}</span></div>
-                    {c.notes && <span>{c.notes}</span>}
-                    <span className="muted small">{c.user_name}</span>
-                  </div>
-                ))}
+          {FEATURES.leadAssignment ? (
+            <Card title="Team on this lead">
+              <dl className="dl" style={{ gridTemplateColumns: '130px 1fr' }}>
+                <dt><PhoneCall />Marketing</dt>
+                <dd>{has('lead.assign.marketing') && !handedOver ? (
+                  <select className="select" style={{ height: 32 }} value={lead.marketing_user_id ?? ''} onChange={(e) => reassign('marketing', e.target.value)} aria-label="Marketing executive">
+                    <option value="">Not assigned</option>
+                    {users?.items.filter((u) => u.role === 'marketing_executive').map((u) => <option key={u.id} value={u.id}>{u.full_name}</option>)}
+                  </select>
+                ) : uname(lead.marketing_user_id) ?? <span className="muted">Not assigned</span>}</dd>
+                <dt><MapPin />Sales</dt>
+                <dd>{has('lead.assign.sales') && handedOver ? (
+                  <select className="select" style={{ height: 32 }} value={lead.sales_user_id ?? ''} onChange={(e) => reassign('sales', e.target.value)} aria-label="Sales executive">
+                    <option value="">Not assigned</option>
+                    {users?.items.filter((u) => u.role === 'sales_executive').map((u) => <option key={u.id} value={u.id}>{u.full_name}</option>)}
+                  </select>
+                ) : uname(lead.sales_user_id) ?? <span className="muted">{handedOver ? 'Not assigned' : 'Not handed over yet'}</span>}</dd>
+                <dt>Calls</dt><dd>{lead.call_count}{lead.next_call_at && <span className="muted small"> · callback {dateTime(lead.next_call_at)}</span>}</dd>
+                {lead.handed_over_at && <><dt>Handed over</dt><dd>{dateTime(lead.handed_over_at)}</dd></>}
+              </dl>
+              <div className="row wrap" style={{ marginTop: 12 }}>
+                {has('call.log') && !handedOver && <Link className="btn btn-sm btn-primary" to="/calls"><PhoneCall /> Open in calls</Link>}
+                {has('visit.manage') && handedOver && <Link className="btn btn-sm btn-primary" to="/visits"><MapPin /> Open in site visits</Link>}
               </div>
-            )}
-          </Card>
-          <Card title="Site visits">
-            {!visits?.items.length ? <p className="muted">No site visits yet.</p> : (
-              <div className="stack-sm">
-                {visits.items.map((v) => (
-                  <div key={v.id} className="ai-row">
-                    <div className="row-between"><span className="strong">{v.location}</span><Badge tone={visitStatusTone[v.status]}>{v.outcome ? visitOutcomeLabel[v.outcome] : humanize(v.status)}</Badge></div>
-                    <span className="muted small">{dateTime(v.scheduled_at)} · {v.user_name}</span>
-                    {v.notes && <span>{v.notes}</span>}
-                  </div>
-                ))}
-              </div>
-            )}
-          </Card>
+            </Card>
+          ) : (
+            <Card title="Team on this lead">
+              <dl className="dl" style={{ gridTemplateColumns: '130px 1fr' }}>
+                <dt><User />Owner</dt>
+                <dd>{uname(lead.assigned_user_id) ?? <span className="muted">Not assigned</span>}</dd>
+              </dl>
+            </Card>
+          )}
+          {FEATURES.calls && (
+            <Card title="Calls">
+              {!calls?.items.length ? <p className="muted">No calls yet.</p> : (
+                <div className="stack-sm">
+                  {calls.items.map((c) => (
+                    <div key={c.id} className="ai-row">
+                      <div className="row-between"><span className="row"><span className="strong">{callOutcomeLabel[c.outcome]}</span>{c.temperature && <TempBadge t={c.temperature} />}{c.handed_over && <Badge tone="purple">Handed over</Badge>}</span><span className="muted small">{dateTime(c.created_at)}</span></div>
+                      {c.notes && <span>{c.notes}</span>}
+                      <span className="muted small">{c.user_name}</span>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </Card>
+          )}
+          {FEATURES.visits && (
+            <Card title="Site visits">
+              {!visits?.items.length ? <p className="muted">No site visits yet.</p> : (
+                <div className="stack-sm">
+                  {visits.items.map((v) => (
+                    <div key={v.id} className="ai-row">
+                      <div className="row-between"><span className="strong">{v.location}</span><Badge tone={visitStatusTone[v.status]}>{v.outcome ? visitOutcomeLabel[v.outcome] : humanize(v.status)}</Badge></div>
+                      <span className="muted small">{dateTime(v.scheduled_at)} · {v.user_name}</span>
+                      {v.notes && <span>{v.notes}</span>}
+                    </div>
+                  ))}
+                </div>
+              )}
+            </Card>
+          )}
           <Card title="Follow-ups">
             {!leadFus.length ? <p className="muted">None scheduled.</p> : (
               <div className="stack-sm">
