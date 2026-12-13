@@ -32,7 +32,7 @@ export function NotificationBell() {
         <div className="popover" style={{ right: 0, top: 46, width: 360, zIndex: 40 }}>
           <div className="row-between" style={{ padding: '8px 10px' }}>
             <h3>Notifications</h3>
-            {unread > 0 && <button className="btn btn-ghost btn-sm" onClick={() => markAll.mutate(undefined)}><CheckCheck /> Mark all read</button>}
+            {unread > 0 && <button className="btn btn-ghost btn-sm" onClick={() => markAll.mutate(items.filter((n) => !n.read_at).map((n) => n.id))}><CheckCheck /> Mark all read</button>}
           </div>
           <div style={{ maxHeight: 420, overflowY: 'auto' }}>
             {items.length === 0 && <p className="muted" style={{ padding: 14 }}>You're all caught up.</p>}

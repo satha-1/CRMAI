@@ -107,6 +107,20 @@ export const api = {
   del: <T>(p: string) => request<T>('DELETE', p),
 };
 
+/** Follows next_cursor so lists are not cut off at the API's default page of 20. */
+export async function getAll<T>(path: string): Promise<{ items: T[]; next_cursor: null }> {
+  const items: T[] = [];
+  let cursor: string | null = null;
+  for (let i = 0; i < 50; i++) {
+    const next: string = cursor ? `&cursor=${encodeURIComponent(cursor)}` : '';
+    const page: { items: T[]; next_cursor?: string | null } = await api.get(`${path}${path.includes('?') ? '&' : '?'}limit=100${next}`);
+    items.push(...page.items);
+    cursor = page.next_cursor ?? null;
+    if (!cursor) break;
+  }
+  return { items, next_cursor: null };
+}
+
 export function qs(params: Record<string, string | number | boolean | undefined | null>) {
   const s = Object.entries(params)
     .filter(([, v]) => v !== undefined && v !== null && v !== '')
