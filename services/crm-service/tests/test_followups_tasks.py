@@ -2,9 +2,7 @@ import uuid
 from datetime import UTC, datetime, timedelta
 
 from app.db.session import engine
-from tests.conftest import PERMISSIONS, insert_customer, member
-
-PERMISSIONS["marketing_manager"] |= {"task.read", "task.write"}
+from tests.conftest import insert_customer, member
 
 
 def soon(days=2):
@@ -94,4 +92,4 @@ def test_task_validation_and_permission(client):
     _, _, auth = setup()
     assert client.post("/api/v1/tasks", headers=auth, json={"title": "ab"}).status_code == 400
     org_id = uuid.uuid4()
-    assert client.post("/api/v1/tasks", headers=member(org_id, "sales_executive"), json={"title": "Valid title"}).status_code == 403
+    assert client.post("/api/v1/tasks", headers=member(org_id, "admin"), json={"title": "Valid title"}).status_code == 403

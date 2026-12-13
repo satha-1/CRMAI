@@ -37,6 +37,8 @@ PERMISSIONS = {
                              "team.performance", "audit.read"},
     "sales_executive": READ | {"lead.write", "visit.manage"},
 }
+for role in ("marketing_manager", "marketing_executive", "sales_manager", "sales_executive"):
+    PERMISSIONS[role] = PERMISSIONS[role] | {"task.read", "task.write"}
 MEMBERS = {}  # (organization_id, user_id) -> role
 
 
