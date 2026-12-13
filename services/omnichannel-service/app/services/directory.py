@@ -40,13 +40,13 @@ def customer_names(organization_id: uuid.UUID, ids: set[uuid.UUID]) -> dict[uuid
     return _names(url, body, "full_name")
 
 
-def create_visitor(organization_id: uuid.UUID) -> uuid.UUID:
-    """Asks crm-service for a provisional customer for a new website visitor. Unlike names, this must work."""
+def create_visitor(organization_id: uuid.UUID, external_identity: str) -> uuid.UUID:
+    """Asks crm-service for the customer behind a website visitor, creating a provisional one if new. Unlike names, this must work."""
     from app.core.errors import AppError
 
     url = f"{get_settings().crm_service_url}/internal/customers/visitor"
     try:
-        return uuid.UUID(_post(url, {"organization_id": str(organization_id)})["customer_id"])
+        return uuid.UUID(_post(url, {"organization_id": str(organization_id), "external_identity": external_identity})["customer_id"])
     except (urllib.error.URLError, TimeoutError, ValueError, KeyError):
         logger.exception("Could not create a visitor customer")
         raise AppError(502, "UPSTREAM_FAILED", "Chat is unavailable. Try again in a moment") from None
