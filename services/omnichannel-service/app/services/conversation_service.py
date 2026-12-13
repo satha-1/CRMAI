@@ -8,7 +8,7 @@ from app.api.deps import Member
 from app.core.errors import AppError
 from app.models import Conversation, Escalation, Message
 from app.schemas.conversations import ConversationOut, MessageOut
-from app.services import directory
+from app.services import directory, notification_client
 
 
 def _scoped(query: Select, member: Member) -> Select:
@@ -173,6 +173,11 @@ def takeover(db: Session, member: Member, conversation_id: uuid.UUID) -> Convers
         escalation.status = "in_progress"
         escalation.assigned_user_id = member.user_id
     db.commit()
+    if holder and holder != member.user_id:
+        notification_client.notify(
+            member.organization_id, holder, "conversation_assigned", "A supervisor took over your conversation",
+            "conversation", conversation.id,
+        )
     return view(db, member, conversation)
 
 

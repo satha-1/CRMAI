@@ -16,6 +16,7 @@ class Settings(BaseSettings):
     # Names shown in the inbox: staff from auth-service, customers from crm-service.
     auth_service_url: str = "http://auth-service:8000"
     crm_service_url: str = "http://crm-service:8000"
+    notification_service_url: str = "http://notification-service:8000"
 
 
 @lru_cache

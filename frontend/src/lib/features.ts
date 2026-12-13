@@ -10,7 +10,7 @@ export const FEATURES = {
   takeover: true, // CRM-44
   escalations: USE_MOCK, // no Sprint 2 ticket
   aiActions: USE_MOCK, // Sprint 3 (ai-service)
-  notifications: USE_MOCK, // CRM-51, CRM-57
+  notifications: true, // CRM-51, CRM-57
   leadStages: USE_MOCK, // crm-service has no site_visit or negotiation stage (CRM-34)
   analytics: USE_MOCK, // Sprint 5 (analytics-service)
 };

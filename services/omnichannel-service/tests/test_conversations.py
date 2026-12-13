@@ -7,7 +7,7 @@ from sqlalchemy.exc import IntegrityError
 
 from app.db.session import engine
 from app.services import directory
-from tests.conftest import STAFF, insert_conversation, insert_message, member
+from tests.conftest import SENT, STAFF, insert_conversation, insert_message, member
 
 
 @pytest.fixture
@@ -228,7 +228,10 @@ def test_takeover_locks_the_conversation_and_release_frees_it(client, org):
     assert (released["locked_by_user_id"], released["ai_enabled"], released["status"]) == (None, True, "open")
     # A marketing manager is also a supervisor, so can move another person's lock.
     client.post(url + "/takeover", headers=first_headers)
+    assert SENT == []
     assert client.post(url + "/takeover", headers=second_headers).status_code == 200
+    # The person who lost the lock is told.
+    assert [(n[1], n[2]) for n in SENT] == [(first, "conversation_assigned")]
 
 
 def test_takeover_and_release_respect_the_lock_and_the_company(client, org):
