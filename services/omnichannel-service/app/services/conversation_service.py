@@ -6,7 +6,7 @@ from sqlalchemy.orm import Session
 
 from app.api.deps import Member
 from app.core.errors import AppError
-from app.models import Conversation, Message
+from app.models import Conversation, Escalation, Message
 from app.schemas.conversations import ConversationOut, MessageOut
 from app.services import directory
 
@@ -144,3 +144,46 @@ def send_staff_reply(db: Session, member: Member, conversation_id: uuid.UUID, co
     db.commit()
     # The website widget reads new outbound messages by polling (CRM-48); other channels send through adapters later.
     return _message_views([message])[0]
+
+
+def _active_escalation(db: Session, conversation_id: uuid.UUID) -> Escalation | None:
+    return db.scalar(
+        select(Escalation).where(
+            Escalation.conversation_id == conversation_id, Escalation.status.in_(("open", "assigned", "in_progress"))
+        )
+    )
+
+
+def takeover(db: Session, member: Member, conversation_id: uuid.UUID) -> ConversationOut:
+    """A person takes the conversation: it is locked to them and the AI is switched off."""
+    conversation = get_conversation(db, member, conversation_id, for_update=True)
+    holder = conversation.locked_by_user_id
+    # A supervisor may move the lock from someone else.
+    if holder and holder != member.user_id and "escalation.assign" not in member.permissions:
+        name = directory.user_names({holder}).get(holder, "someone else")
+        raise AppError(409, "CONFLICT", f"Locked by {name}")
+    if conversation.status in ("resolved", "closed"):
+        raise AppError(409, "CONFLICT", "This conversation is closed")
+    conversation.locked_by_user_id = member.user_id
+    conversation.assigned_user_id = member.user_id
+    conversation.ai_enabled = False
+    conversation.status = "assigned"
+    escalation = _active_escalation(db, conversation.id)
+    if escalation:
+        escalation.status = "in_progress"
+        escalation.assigned_user_id = member.user_id
+    db.commit()
+    return view(db, member, conversation)
+
+
+def release(db: Session, member: Member, conversation_id: uuid.UUID) -> ConversationOut:
+    conversation = get_conversation(db, member, conversation_id, for_update=True)
+    if conversation.locked_by_user_id != member.user_id and "escalation.assign" not in member.permissions:
+        raise AppError(403, "FORBIDDEN", "Only the lock holder or a supervisor can release")
+    conversation.locked_by_user_id = None
+    conversation.ai_enabled = True
+    # A closed conversation stays closed, and one with an open escalation keeps waiting for a person.
+    if conversation.status == "assigned" and not _active_escalation(db, conversation.id):
+        conversation.status = "open"
+    db.commit()
+    return view(db, member, conversation)
