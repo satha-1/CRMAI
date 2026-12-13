@@ -25,6 +25,15 @@ def create(db: Session, user_id: uuid.UUID, body: OrganizationIn) -> Organizatio
     return organization
 
 
+def create_for_signup(db: Session, user_id: uuid.UUID, body: OrganizationIn) -> Organization:
+    """Signup only. Idempotent, because auth-service retries a call it saw time out, and that call
+    may well have succeeded. `create` stays as it is, so staff can still add a second company."""
+    existing = membership_repository.list_active_for_user(db, user_id)
+    if existing:
+        return existing[0].organization
+    return create(db, user_id, body)
+
+
 def update(db: Session, organization: Organization, body: OrganizationUpdate) -> Organization:
     changes = body.model_dump(exclude_unset=True, exclude={"channels"})
     for field, value in changes.items():

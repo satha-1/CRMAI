@@ -55,7 +55,7 @@ Questions 1, 2, 5 and 6 are answered. The others must be answered before the pla
 2. **Database ownership.** Answered by [ADR-012](ADR-012-database-per-service.md): one database per service.
 3. **Transactions.** ADR-001 kept customer, lead, and message writes in one transaction with the audit row. Decide how this holds if those tables end up in different services.
 4. **Agent tool calls.** The AI agent calls CRM services in-process through the tool executor, and channel adapters call the router in-process. Decide how these calls work over the network, and what happens when one fails during an agent turn.
-5. **Permission checks in other services.** Answered by [ADR-012](ADR-012-database-per-service.md): `business-service` owns memberships, roles and permissions, and other services ask it over internal HTTP.
+5. **Permission checks in other services.** Answered by [ADR-012](ADR-012-database-per-service.md): `business-service` owns memberships, roles and permissions, and other services ask it over internal HTTP. [ADR-013](ADR-013-membership-events-rabbitmq.md) (proposed) replaces that call with a local copy kept current by events.
 6. **Background work.** Answered: `notification-service` owns the follow-up scanner, which ADR-001 ran inside the API process, and the overdue escalation check.
 7. **Rate limits.** ADR-007 and the security design use in-memory limits for one process. Decide whether they stay in the services or move to Kong.
 
