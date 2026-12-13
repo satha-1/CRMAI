@@ -94,3 +94,14 @@ services:
             config:
               uri_param_names: []
               claims_to_verify: [exp]
+      # The website chat widget: visitors have no token. The service checks the X-Widget-Key header.
+      - name: widget-public-routes
+        paths:
+          - ~/api/v1/widget(/|$)
+        strip_path: false
+        plugins:
+          - name: cors
+            config:
+              origins: ["*"]
+              methods: [GET, POST, OPTIONS]
+              headers: [Content-Type, X-Widget-Key]

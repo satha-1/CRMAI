@@ -8,6 +8,7 @@ import { useConversations, useCustomer, useCustomerContacts, useFollowUps, useLe
 import { errorMessage } from '@/api/client';
 import { Avatar, Badge, Card, EmptyState, Loading, Tabs } from '@/components/ui';
 import { Timeline } from '@/components/Timeline';
+import { FEATURES } from '@/lib/features';
 import { ago, channelName, convTone, dateShort, dateTime, followTone, humanize, leadTone, money } from '@/lib/format';
 import { CustomerFormModal } from './CustomersPage';
 import { LeadFormModal } from '../leads/LeadForm';
@@ -113,18 +114,20 @@ export function CustomerProfilePage() {
           <Card title="Internal notes">
             <p style={{ whiteSpace: 'pre-wrap', color: c.notes ? 'var(--text-2)' : 'var(--muted)' }}>{c.notes || 'No notes yet.'}</p>
           </Card>
-          <Card title="Channel identities">
-            {!contacts?.items.length ? <p className="muted">Only the website session is known.</p> : (
-              <div className="stack-sm">
-                {contacts.items.map((k) => (
-                  <div key={k.id} className="row-between">
-                    <span><span className="strong">{channelName[k.channel]}</span> <span className="muted">{k.external_identity}</span></span>
-                    {k.is_verified ? <Badge tone="green"><ShieldCheck size={12} />Verified</Badge> : <Badge>Unverified</Badge>}
-                  </div>
-                ))}
-              </div>
-            )}
-          </Card>
+          {FEATURES.contacts && (
+            <Card title="Channel identities">
+              {!contacts?.items.length ? <p className="muted">Only the website session is known.</p> : (
+                <div className="stack-sm">
+                  {contacts.items.map((k) => (
+                    <div key={k.id} className="row-between">
+                      <span><span className="strong">{channelName[k.channel]}</span> <span className="muted">{k.external_identity}</span></span>
+                      {k.is_verified ? <Badge tone="green"><ShieldCheck size={12} />Verified</Badge> : <Badge>Unverified</Badge>}
+                    </div>
+                  ))}
+                </div>
+              )}
+            </Card>
+          )}
         </div>
       </div>
       {modal === 'edit' && <CustomerFormModal customer={c} onClose={() => setModal(null)} />}

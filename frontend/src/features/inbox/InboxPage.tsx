@@ -5,12 +5,13 @@ import { Link, useNavigate, useParams } from 'react-router-dom';
 import { ArrowLeft, Bot, Hand, Inbox as InboxIcon, Lock, MessageSquarePlus, Send, ShieldAlert, Unlock, UserRound } from 'lucide-react';
 import { useAuth } from '@/auth/AuthProvider';
 import {
-  useAiActions, useConversation, useConversations, useCreateEscalation, useCustomer, useLeads, useMessages, useRelease, useSendMessage, useTakeover,
+  useAiActions, useConversation, useConversations, useCreateEscalation, useCustomer, useCustomers, useLeads, useMessages, useRelease, useSendMessage, useTakeover,
 } from '@/api/queries';
 import { errorMessage } from '@/api/client';
 import type { Conversation } from '@/api/types';
 import { Avatar, Badge, EmptyState, Field, Loading, Modal, Segmented, useToast } from '@/components/ui';
 import { MessageThread } from '@/components/MessageThread';
+import { FEATURES } from '@/lib/features';
 import { ago, channelName, convTone, humanize, leadTone, money, pct, reasonLabel, time } from '@/lib/format';
 
 type Filter = 'open' | 'pending' | 'mine' | 'all';
@@ -25,8 +26,10 @@ export function InboxPage() {
   const { id } = useParams();
   const [filter, setFilter] = useState<Filter>('open');
   const [q, setQ] = useState('');
-  const { data, isLoading } = useConversations(FILTERS[filter]);
-  const items = (data?.items ?? []).filter((c) => !q || c.customer_name?.toLowerCase().includes(q.toLowerCase()) || c.last_message_preview?.toLowerCase().includes(q.toLowerCase()));
+  const { data, isLoading, error } = useConversations(FILTERS[filter]);
+  const { data: customers } = useCustomers();
+  const named = (data?.items ?? []).map((c) => ({ ...c, customer_name: c.customer_name ?? customers?.items.find((x) => x.id === c.customer_id)?.full_name }));
+  const items = named.filter((c) => !q || c.customer_name?.toLowerCase().includes(q.toLowerCase()) || c.last_message_preview?.toLowerCase().includes(q.toLowerCase()));
 
   return (
     <div className={`inbox ${id ? 'has-thread' : ''}`}>
@@ -40,13 +43,14 @@ export function InboxPage() {
         </div>
         <div className="inbox-items">
           {isLoading && <Loading />}
-          {!isLoading && !items.length && <EmptyState icon={<InboxIcon />} title="No conversations" body="New website chats appear here." />}
+          {error && !data && <EmptyState title="Could not load conversations" body={errorMessage(error)} />}
+          {!isLoading && !(error && !data) && !items.length && <EmptyState icon={<InboxIcon />} title="No conversations" body="New website chats appear here." />}
           {items.map((c) => <InboxRow key={c.id} c={c} active={c.id === id} />)}
         </div>
       </div>
       {id ? <ConversationView id={id} /> : (
         <div className="thread-col" style={{ display: 'grid', placeItems: 'center' }}>
-          <EmptyState icon={<MessageSquarePlus />} title="Select a conversation" body="Pick a thread to see the messages, the AI's decisions and take over if needed." />
+          <EmptyState icon={<MessageSquarePlus />} title="Select a conversation" body={FEATURES.aiActions ? "Pick a thread to see the messages, the AI's decisions and take over if needed." : 'Pick a thread to see the messages and reply.'} />
         </div>
       )}
     </div>
@@ -65,7 +69,7 @@ function InboxRow({ c, active }: { c: Conversation; active: boolean }) {
         <div className="muted small ellipsis">{c.last_message_preview}</div>
         <div className="row" style={{ marginTop: 5, gap: 6 }}>
           <Badge tone={convTone[c.status]}>{humanize(c.status)}</Badge>
-          {c.ai_enabled ? <Badge tone="purple"><Bot size={12} />AI on</Badge> : <Badge tone="amber"><Hand size={12} />Human</Badge>}
+          {FEATURES.aiActions && (c.ai_enabled ? <Badge tone="purple"><Bot size={12} />AI on</Badge> : <Badge tone="amber"><Hand size={12} />Human</Badge>)}
           <span className="muted small">{channelName[c.channel]}</span>
           {c.simulated && <Badge tone="gray">Simulated</Badge>}
         </div>
@@ -79,6 +83,7 @@ function ConversationView({ id }: { id: string }) {
   const toast = useToast();
   const nav = useNavigate();
   const { data: c, isLoading, error } = useConversation(id);
+  const { data: customer } = useCustomer(c?.customer_id);
   const { data: msgs } = useMessages(id);
   const takeover = useTakeover();
   const release = useRelease();
@@ -89,6 +94,7 @@ function ConversationView({ id }: { id: string }) {
   if (isLoading) return <div className="thread-col"><Loading /></div>;
   if (error || !c) return <div className="thread-col"><EmptyState title="Conversation not found" body={errorMessage(error)} /></div>;
 
+  const name = c.customer_name ?? customer?.full_name;
   const mine = c.locked_by_user_id === me?.id;
   const lockedByOther = !!c.locked_by_user_id && !mine;
   const canSend = has('conversation.reply') && !lockedByOther;
@@ -109,9 +115,9 @@ function ConversationView({ id }: { id: string }) {
         <div className="thread-head row-between">
           <div className="row">
             <button className="btn btn-ghost btn-icon btn-sm mobile-only" onClick={() => nav('/inbox')} aria-label="Back"><ArrowLeft /></button>
-            <Avatar name={c.customer_name} />
+            <Avatar name={name} />
             <div>
-              <Link to={`/customers/${c.customer_id}`} className="strong">{c.customer_name}</Link>
+              <Link to={`/customers/${c.customer_id}`} className="strong">{name}</Link>
               <div className="muted small">{channelName[c.channel]}{c.subject ? ` · ${c.subject}` : ''}</div>
             </div>
           </div>
@@ -119,38 +125,40 @@ function ConversationView({ id }: { id: string }) {
         </div>
 
         {/* TakeoverBar */}
-        {c.ai_enabled ? (
-          <div className="takeover ai">
-            <Bot size={18} color="var(--purple)" />
-            <span className="grow"><b>AI is handling this conversation.</b> It replies automatically and escalates when the policy requires.</span>
-            {has('conversation.reply') && <button className="btn btn-sm" onClick={() => setEscalating(true)}><ShieldAlert /> Escalate</button>}
-            {has('conversation.takeover') && <button className="btn btn-sm btn-primary" onClick={() => run(takeover.mutateAsync(c.id), 'You took over — AI is off')}><Hand /> Take over</button>}
-          </div>
-        ) : mine ? (
-          <div className="takeover mine">
-            <Lock size={18} color="var(--green)" />
-            <span className="grow"><b>You are handling this conversation.</b> AI is off. Other staff can't reply.</span>
-            <button className="btn btn-sm" onClick={() => run(release.mutateAsync(c.id), 'Released — AI will reply to new messages')}><Unlock /> Release to AI</button>
-          </div>
-        ) : lockedByOther ? (
-          <div className="takeover human">
-            <Lock size={18} color="var(--amber)" />
-            <span className="grow"><b>{c.locked_by_name}</b> is handling this conversation. AI is off.</span>
-            {has('escalation.assign') && <button className="btn btn-sm" onClick={() => run(takeover.mutateAsync(c.id), 'Lock transferred to you')}>Transfer to me</button>}
-          </div>
-        ) : (
-          <div className="takeover human">
-            <Hand size={18} color="var(--amber)" />
-            <span className="grow"><b>Waiting for a human.</b> The AI stopped and handed this conversation to staff.</span>
-            {has('conversation.takeover') && <button className="btn btn-sm btn-primary" onClick={() => run(takeover.mutateAsync(c.id), 'You took over')}><Hand /> Take over</button>}
-          </div>
+        {FEATURES.takeover && (
+          c.ai_enabled ? (
+            <div className="takeover ai">
+              <Bot size={18} color="var(--purple)" />
+              <span className="grow"><b>AI is handling this conversation.</b> It replies automatically and escalates when the policy requires.</span>
+              {has('conversation.reply') && <button className="btn btn-sm" onClick={() => setEscalating(true)}><ShieldAlert /> Escalate</button>}
+              {has('conversation.takeover') && <button className="btn btn-sm btn-primary" onClick={() => run(takeover.mutateAsync(c.id), 'You took over — AI is off')}><Hand /> Take over</button>}
+            </div>
+          ) : mine ? (
+            <div className="takeover mine">
+              <Lock size={18} color="var(--green)" />
+              <span className="grow"><b>You are handling this conversation.</b> AI is off. Other staff can't reply.</span>
+              <button className="btn btn-sm" onClick={() => run(release.mutateAsync(c.id), 'Released — AI will reply to new messages')}><Unlock /> Release to AI</button>
+            </div>
+          ) : lockedByOther ? (
+            <div className="takeover human">
+              <Lock size={18} color="var(--amber)" />
+              <span className="grow"><b>{c.locked_by_name}</b> is handling this conversation. AI is off.</span>
+              {has('escalation.assign') && <button className="btn btn-sm" onClick={() => run(takeover.mutateAsync(c.id), 'Lock transferred to you')}>Transfer to me</button>}
+            </div>
+          ) : (
+            <div className="takeover human">
+              <Hand size={18} color="var(--amber)" />
+              <span className="grow"><b>Waiting for a human.</b> The AI stopped and handed this conversation to staff.</span>
+              {has('conversation.takeover') && <button className="btn btn-sm btn-primary" onClick={() => run(takeover.mutateAsync(c.id), 'You took over')}><Hand /> Take over</button>}
+            </div>
+          )
         )}
 
-        <MessageThread messages={msgs?.items ?? []} customerName={c.customer_name} />
+        <MessageThread messages={msgs?.items ?? []} customerName={name} />
 
         <form className="composer" onSubmit={submit}>
           <label className="sr-only" htmlFor="reply">Reply</label>
-          <textarea id="reply" className="textarea grow" rows={1} placeholder={lockedByOther ? `Locked by ${c.locked_by_name}` : c.ai_enabled ? 'Reply as staff (AI stays on until you take over)…' : 'Write a reply…'}
+          <textarea id="reply" className="textarea grow" rows={1} placeholder={lockedByOther ? `Locked by ${c.locked_by_name}` : FEATURES.takeover && c.ai_enabled ? 'Reply as staff (AI stays on until you take over)…' : 'Write a reply…'}
             value={text} onChange={(e) => setText(e.target.value)} disabled={!canSend} maxLength={4000}
             onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); submit(e); } }} />
           <button className="btn btn-primary" disabled={!canSend || !text.trim() || send.isPending}><Send /> Send</button>
@@ -168,7 +176,7 @@ function AiSidePanel({ c }: { c: Conversation }) {
   const { data: leads } = useLeads({ customer_id: c.customer_id });
   const latest = actions?.items[0];
   return (
-    <aside className="side-panel" aria-label="AI and customer details">
+    <aside className="side-panel" aria-label={FEATURES.aiActions ? 'AI and customer details' : 'Customer details'}>
       <section className="stack-sm">
         <h3 className="row"><UserRound size={16} /> Customer</h3>
         <div className="small">
@@ -184,29 +192,31 @@ function AiSidePanel({ c }: { c: Conversation }) {
           </Link>
         ))}
       </section>
-      <div className="divider" />
-      <section className="stack-sm">
-        <h3 className="row"><Bot size={16} /> AI decisions</h3>
-        {latest ? (
-          <div className="ai-row" style={{ background: 'var(--surface-2)' }}>
-            <span className="muted small">Latest intent</span>
-            <span className="strong">{humanize(latest.intent)}</span>
-            <span className="muted small">Confidence {pct(latest.confidence_final)}</span>
-            <div className="conf"><span style={{ width: pct(latest.confidence_final), background: latest.confidence_final >= 0.7 ? 'var(--teal)' : 'var(--amber)' }} /></div>
-            {latest.decision === 'escalate' && <Badge tone="red">Escalated: {latest.escalation_reason ? reasonLabel[latest.escalation_reason as keyof typeof reasonLabel] ?? latest.escalation_reason : ''}</Badge>}
-          </div>
-        ) : <p className="muted small">No AI turns yet.</p>}
-        {actions?.items.filter((a) => a.tool_name).map((a, i) => (
-          <div key={i} className="ai-row">
-            <div className="row-between">
-              <code className="small">{a.tool_name}</code>
-              <Badge tone={a.tool_status === 'success' ? 'green' : a.tool_status === 'denied' ? 'red' : 'gray'}>{a.tool_status}</Badge>
+      {FEATURES.aiActions && (<>
+        <div className="divider" />
+        <section className="stack-sm">
+          <h3 className="row"><Bot size={16} /> AI decisions</h3>
+          {latest ? (
+            <div className="ai-row" style={{ background: 'var(--surface-2)' }}>
+              <span className="muted small">Latest intent</span>
+              <span className="strong">{humanize(latest.intent)}</span>
+              <span className="muted small">Confidence {pct(latest.confidence_final)}</span>
+              <div className="conf"><span style={{ width: pct(latest.confidence_final), background: latest.confidence_final >= 0.7 ? 'var(--teal)' : 'var(--amber)' }} /></div>
+              {latest.decision === 'escalate' && <Badge tone="red">Escalated: {latest.escalation_reason ? reasonLabel[latest.escalation_reason as keyof typeof reasonLabel] ?? latest.escalation_reason : ''}</Badge>}
             </div>
-            <span className="muted small">{humanize(a.intent)} · {pct(a.confidence_final)} · {time(a.created_at)}</span>
-          </div>
-        ))}
-        <p className="muted small">Tool arguments are hidden by design — the panel shows what the AI did, not its raw prompt.</p>
-      </section>
+          ) : <p className="muted small">No AI turns yet.</p>}
+          {actions?.items.filter((a) => a.tool_name).map((a, i) => (
+            <div key={i} className="ai-row">
+              <div className="row-between">
+                <code className="small">{a.tool_name}</code>
+                <Badge tone={a.tool_status === 'success' ? 'green' : a.tool_status === 'denied' ? 'red' : 'gray'}>{a.tool_status}</Badge>
+              </div>
+              <span className="muted small">{humanize(a.intent)} · {pct(a.confidence_final)} · {time(a.created_at)}</span>
+            </div>
+          ))}
+          <p className="muted small">Tool arguments are hidden by design — the panel shows what the AI did, not its raw prompt.</p>
+        </section>
+      </>)}
     </aside>
   );
 }

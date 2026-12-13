@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { NavLink, Outlet, useLocation } from 'react-router-dom';
 import {
-  BarChart3, BookOpen, Filter, Home, Inbox, LogOut, MapPin, Menu, PhoneCall, Settings, UserPlus, Users, UsersRound, ExternalLink,
+  BarChart3, BookOpen, CalendarClock, Filter, Home, Inbox, LogOut, MapPin, Menu, PhoneCall, Settings, UserPlus, Users, UsersRound, ExternalLink,
 } from 'lucide-react';
 import { useAuth } from '@/auth/AuthProvider';
 import { USE_MOCK } from '@/api/client';
@@ -9,12 +9,14 @@ import { useEscalations } from '@/api/queries';
 import type { Role } from '@/api/types';
 import { ROLE_LABEL } from '@/auth/permissions';
 import { Avatar } from '@/components/ui';
+import { FEATURES } from '@/lib/features';
 import { NotificationBell } from '@/components/NotificationBell';
 
 
 type Item = { to: string; label: string; icon: typeof Home; end?: boolean };
 const overview: Item = { to: '/', label: 'Overview', icon: Home, end: true };
 const customers: Item = { to: '/customers', label: 'Customers', icon: UsersRound };
+const followups: Item = { to: '/followups', label: 'Follow-ups', icon: CalendarClock };
 // Each role gets only the pages it works with.
 const NAV: Record<Role, Item[]> = {
   admin: [
@@ -28,6 +30,7 @@ const NAV: Record<Role, Item[]> = {
     { to: '/performance', label: 'Team performance', icon: BarChart3 },
     { to: '/inbox', label: 'Customer messages', icon: Inbox },
     customers,
+    followups,
     { to: '/knowledge', label: 'AI knowledge', icon: BookOpen },
   ],
   marketing_executive: [
@@ -35,6 +38,7 @@ const NAV: Record<Role, Item[]> = {
     { to: '/calls', label: 'My calls', icon: PhoneCall },
     { to: '/leads', label: 'My leads', icon: Filter },
     customers,
+    followups,
   ],
   sales_manager: [
     overview,
@@ -42,12 +46,14 @@ const NAV: Record<Role, Item[]> = {
     { to: '/visits', label: 'Team visits', icon: MapPin },
     { to: '/performance', label: 'Team performance', icon: BarChart3 },
     customers,
+    followups,
   ],
   sales_executive: [
     overview,
     { to: '/visits', label: 'My visits', icon: MapPin },
     { to: '/leads', label: 'My deals', icon: Filter },
     customers,
+    followups,
   ],
 };
 
@@ -96,7 +102,7 @@ export function Layout() {
           <button className="btn btn-icon mobile-only" onClick={() => setOpen(true)} aria-label="Open menu"><Menu /></button>
           <div className="row">
             {USE_MOCK && <span className="badge b-amber" title="Running against the in-browser mock API (VITE_USE_MOCK=true)">Mock API</span>}
-            <NotificationBell />
+            {FEATURES.notifications && <NotificationBell />}
           </div>
         </header>
         <Outlet />

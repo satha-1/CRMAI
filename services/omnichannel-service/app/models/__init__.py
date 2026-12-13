@@ -67,4 +67,16 @@ class Escalation(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
 
 
-__all__ = ["Base", "Conversation", "Escalation", "Message"]
+class WidgetSession(Base):
+    """One website visitor. The id is the visitor_session_id the widget keeps in the browser."""
+
+    __tablename__ = "widget_sessions"
+
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
+    organization_id: Mapped[uuid.UUID]
+    customer_id: Mapped[uuid.UUID]
+    conversation_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("conversations.id", ondelete="CASCADE"))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
+__all__ = ["Base", "Conversation", "Escalation", "Message", "WidgetSession"]
