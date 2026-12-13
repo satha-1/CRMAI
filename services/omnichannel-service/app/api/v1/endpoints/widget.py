@@ -8,6 +8,7 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.api.deps import get_db
+from app.channels import router as channel_router
 from app.core.errors import AppError
 from app.models import Conversation, Message, WidgetSession
 from app.schemas.widget import (
@@ -85,6 +86,12 @@ def send_message(
     db: Session = Depends(get_db),
 ):
     session = _session(db, organization_id, body.visitor_session_id)
+    inbound = channel_router.normalize("website", body.model_dump())
+    conversation = db.get(Conversation, session.conversation_id, with_for_update=True)
+    # A retry of a message already saved gets the same answer, and does not count against the limit.
+    duplicate = channel_router.find_duplicate(db, organization_id, inbound)
+    if duplicate:
+        return WidgetMessageAccepted(message_id=duplicate.id)
     since = datetime.now(UTC) - timedelta(minutes=10)
     recent = db.scalar(
         select(func.count()).select_from(Message).where(
@@ -93,22 +100,7 @@ def send_message(
     )
     if recent >= MESSAGES_PER_SESSION_PER_10_MIN:
         raise AppError(429, "RATE_LIMITED", "You are sending messages too fast. Wait a moment")
-    conversation = db.get(Conversation, session.conversation_id, with_for_update=True)
-    message = Message(
-        organization_id=organization_id,
-        conversation_id=conversation.id,
-        channel_code="website",
-        direction="inbound",
-        sender_type="customer",
-        message_type="text",
-        content=body.content,
-    )
-    db.add(message)
-    db.flush()
-    conversation.last_message_at = message.created_at
-    # A visitor writing again reopens a conversation staff had closed.
-    if conversation.status in ("resolved", "closed"):
-        conversation.status = "open"
+    message = channel_router.store_inbound(db, conversation, inbound)
     db.commit()
     return WidgetMessageAccepted(message_id=message.id)
 

@@ -62,6 +62,8 @@ export function WidgetApp() {
   const [waiting, setWaiting] = useState(false);
   const end = useRef<HTMLDivElement>(null);
   const starting = useRef(false);
+  // The message still being delivered. Sending the same text again reuses its id, so it is saved once.
+  const pending = useRef<{ content: string; id?: string } | null>(null);
 
   const start = useCallback(async () => {
     if (starting.current) return;
@@ -105,11 +107,17 @@ export function WidgetApp() {
   const send = async (content: string) => {
     if (!session || !content.trim()) return;
     setText(''); setErr(''); setWaiting(true);
+    // randomUUID exists only on https and localhost; without it the message is sent with no id.
+    if (pending.current?.content !== content.trim()) pending.current = { content: content.trim(), id: crypto.randomUUID?.() };
     try {
-      await call('POST', '/widget/messages', { visitor_session_id: session.visitor_session_id, content: content.trim() });
+      await call('POST', '/widget/messages', {
+        visitor_session_id: session.visitor_session_id, content: pending.current.content, client_message_id: pending.current.id,
+      });
+      pending.current = null;
       await load();
     } catch (e) {
       setErr(e instanceof Error ? e.message : 'Message failed');
+      setText(content);
       setWaiting(false);
     }
   };

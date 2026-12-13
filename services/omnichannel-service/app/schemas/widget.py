@@ -19,6 +19,7 @@ class WidgetMessageIn(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     visitor_session_id: uuid.UUID
+    client_message_id: uuid.UUID | None = None  # the same id on a retry saves the message once
     content: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=2000)]
 
 

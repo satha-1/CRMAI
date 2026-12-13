@@ -13,9 +13,13 @@ Conversations, messages and escalations in its own `omnichannel_db` (ADR-012). K
 
 Customer names come from crm-service (`POST /internal/customers/lookup`) and staff names from auth-service (`POST /internal/users/lookup`). If either is down, the inbox still loads without names.
 
+## Website widget and channel router
+
+`/api/v1/widget/*` is public and checked by `X-Widget-Key`. Inbound messages go through `app/channels/router.py`, which picks the channel's adapter, saves a retried message once and reopens a closed conversation. A new channel is a new adapter class added to `ADAPTERS`.
+
 ## Next (other tickets)
 
-Widget API and channel router (CRM-47, 48, Vidun), takeover and release (CRM-44), escalations (CRM-85). New routes go in `app/api/v1/endpoints/`, protected with `require_permission`, filtered by `member.organization_id`.
+Takeover and release (CRM-44), escalations (CRM-85). New routes go in `app/api/v1/endpoints/`, protected with `require_permission`, filtered by `member.organization_id`.
 
 ## Tests
 
