@@ -6,7 +6,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.api.deps import get_db
-from app.models import Customer
+from app.models import Customer, CustomerContact
 from app.services import journey_service
 
 # Kong has no route to /internal and this service publishes no port, so only other containers reach it.
@@ -34,6 +34,8 @@ def lookup_customers(body: CustomerLookupIn, db: Session = Depends(get_db)):
 
 class VisitorIn(BaseModel):
     organization_id: uuid.UUID
+    # The widget's visitor_session_id: this visitor's handle on the website channel.
+    external_identity: str | None = Field(default=None, min_length=1, max_length=320)
 
 
 class VisitorOut(BaseModel):
@@ -42,12 +44,32 @@ class VisitorOut(BaseModel):
 
 @router.post("/customers/visitor", response_model=VisitorOut, status_code=201)
 def create_visitor(body: VisitorIn, db: Session = Depends(get_db)):
-    """A website chat visitor becomes a provisional customer, so the inbox and timeline have someone to show."""
+    """Finds the customer behind a website visitor, or makes a provisional one (CRM-30)."""
+    # Only this exact identity matches. An email or phone a visitor types is not proof of who they are.
+    if body.external_identity:
+        known = db.scalar(
+            select(CustomerContact.customer_id).where(
+                CustomerContact.organization_id == body.organization_id,
+                CustomerContact.channel_code == "website",
+                CustomerContact.external_identity == body.external_identity,
+            )
+        )
+        if known:
+            return VisitorOut(customer_id=known)
     customer = Customer(
         organization_id=body.organization_id, full_name="Website visitor", status="provisional", preferred_channel="website"
     )
     db.add(customer)
     db.flush()
+    if body.external_identity:
+        db.add(
+            CustomerContact(
+                organization_id=body.organization_id,
+                customer_id=customer.id,
+                channel_code="website",
+                external_identity=body.external_identity,
+            )
+        )
     journey_service.append(
         db,
         organization_id=body.organization_id,

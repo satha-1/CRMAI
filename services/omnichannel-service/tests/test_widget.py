@@ -7,13 +7,20 @@ from app.services import business_client, directory
 from tests.conftest import member
 
 KEY = "wk_test"
+visitors = []  # identities sent to crm-service
 
 
 @pytest.fixture
 def org(monkeypatch):
     org_id = uuid.uuid4()
     monkeypatch.setattr(business_client, "resolve_widget_key", lambda key: org_id if key == KEY else None)
-    monkeypatch.setattr(directory, "create_visitor", lambda organization_id: uuid.uuid4())
+    visitors.clear()
+
+    def create_visitor(organization_id, external_identity):
+        visitors.append(external_identity)
+        return uuid.uuid4()
+
+    monkeypatch.setattr(directory, "create_visitor", create_visitor)
     widget._session_hits.clear()
     return org_id
 
@@ -36,6 +43,7 @@ def test_session_creates_a_website_conversation(client, org):
     assert response.status_code == 201, response.text
     data = response.json()
     assert set(data) == {"visitor_session_id", "conversation_id", "customer_id"}
+    assert visitors == [data["visitor_session_id"]]
     _, staff = member(org)
     inbox = client.get("/api/v1/conversations", headers=staff).json()["items"]
     assert [c["id"] for c in inbox] == [data["conversation_id"]] and inbox[0]["channel"] == "website"

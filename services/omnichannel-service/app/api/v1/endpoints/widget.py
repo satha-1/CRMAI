@@ -69,11 +69,12 @@ def create_session(
     db: Session = Depends(get_db),
 ):
     _limit_sessions(_client_ip(request))
-    customer_id = directory.create_visitor(organization_id)
+    session_id = uuid.uuid4()
+    customer_id = directory.create_visitor(organization_id, str(session_id))
     conversation = Conversation(organization_id=organization_id, customer_id=customer_id, channel_code="website", status="open")
     db.add(conversation)
     db.flush()
-    session = WidgetSession(organization_id=organization_id, customer_id=customer_id, conversation_id=conversation.id)
+    session = WidgetSession(id=session_id, organization_id=organization_id, customer_id=customer_id, conversation_id=conversation.id)
     db.add(session)
     db.commit()
     return SessionOut(visitor_session_id=session.id, conversation_id=conversation.id, customer_id=customer_id)
