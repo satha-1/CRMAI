@@ -82,6 +82,10 @@ docker compose run --rm --build crm-service-test
 docker compose run --rm --build omnichannel-service-test
 ```
 
+```bash
+docker compose run --rm --build notification-service-test
+```
+
 Frontend type check and build:
 
 ```bash
