@@ -36,8 +36,9 @@ def organization_for(widget_key: str | None = Header(default=None, alias="X-Widg
 
 
 def _client_ip(request: Request) -> str:
+    # Kong appends the address it saw to X-Forwarded-For. Earlier entries are whatever the caller sent.
     forwarded = request.headers.get("x-forwarded-for", "")
-    return forwarded.split(",")[0].strip() or (request.client.host if request.client else "unknown")
+    return forwarded.split(",")[-1].strip() or (request.client.host if request.client else "unknown")
 
 
 def _limit_sessions(ip: str) -> None:

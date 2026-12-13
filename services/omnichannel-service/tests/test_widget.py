@@ -85,3 +85,12 @@ def test_rate_limits(client, org, monkeypatch):
     monkeypatch.setattr(widget, "SESSIONS_PER_IP_PER_HOUR", 2)
     widget._session_hits.clear()
     assert [start(client).status_code for _ in range(3)] == [201, 201, 429]
+
+
+def test_fake_forwarded_addresses_do_not_dodge_the_session_limit(client, org, monkeypatch):
+    monkeypatch.setattr(widget, "SESSIONS_PER_IP_PER_HOUR", 2)
+    codes = [
+        client.post("/api/v1/widget/session", headers={**key_headers(), "X-Forwarded-For": f"10.0.0.{i}, 203.0.113.9"}, json={}).status_code
+        for i in range(3)
+    ]
+    assert codes == [201, 201, 429]
