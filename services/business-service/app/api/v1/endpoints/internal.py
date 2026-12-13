@@ -6,6 +6,8 @@ from sqlalchemy.orm import Session
 from app.api.deps import get_db
 from app.core.errors import AppError
 from app.repositories import membership_repository
+from sqlalchemy import select
+from app.models import Organization
 from app.schemas.business import AccessOut, MemberAccessOut, OrganizationIn, OrganizationOut, WorkspaceIn
 from app.services import access_service, organization_service
 
@@ -31,3 +33,12 @@ def get_member_access(organization_id: uuid.UUID, user_id: uuid.UUID, db: Sessio
     if membership is None or not membership.is_active:
         raise AppError(404, "NOT_FOUND", "Not a member of this workspace")
     return MemberAccessOut(role=membership.role.name, permissions=sorted(p.code for p in membership.role.permissions))
+
+
+@router.get("/widget-keys/{widget_key}")
+def resolve_widget_key(widget_key: str, db: Session = Depends(get_db)):
+    """omnichannel-service turns the public widget key into a company here."""
+    organization_id = db.scalar(select(Organization.id).where(Organization.widget_key == widget_key))
+    if organization_id is None:
+        raise AppError(404, "NOT_FOUND", "Unknown widget key")
+    return {"organization_id": str(organization_id)}

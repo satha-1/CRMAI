@@ -1,6 +1,7 @@
 import json
 import logging
 import urllib.error
+import urllib.parse
 import urllib.request
 import uuid
 
@@ -32,3 +33,18 @@ def get_member_access(organization_id: uuid.UUID, user_id: uuid.UUID) -> dict | 
     except (urllib.error.URLError, TimeoutError):
         logger.exception("Could not reach business-service")
     raise AppError(502, "UPSTREAM_FAILED", "Could not check your permissions. Try again in a moment")
+
+
+def resolve_widget_key(widget_key: str) -> uuid.UUID | None:
+    """The company that owns this public widget key, or None if the key is unknown."""
+    url = f"{get_settings().business_service_url}/internal/widget-keys/{urllib.parse.quote(widget_key, safe='')}"
+    try:
+        with urllib.request.urlopen(url, timeout=10) as response:
+            return uuid.UUID(json.load(response)["organization_id"])
+    except urllib.error.HTTPError as e:
+        if e.code == 404 and _message(e) == "Unknown widget key":
+            return None
+        logger.error("business-service returned %s for a widget key", e.code)
+    except (urllib.error.URLError, TimeoutError):
+        logger.exception("Could not reach business-service")
+    raise AppError(502, "UPSTREAM_FAILED", "Chat is unavailable. Try again in a moment")
