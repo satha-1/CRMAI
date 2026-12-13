@@ -7,7 +7,7 @@ export const FEATURES = {
   visits: USE_MOCK, // no Sprint 2 ticket
   leadAssignment: USE_MOCK, // POST /leads/assign: no Sprint 2 ticket
   contacts: USE_MOCK, // GET /customers/{id}/contacts is not in the API specification
-  takeover: USE_MOCK, // CRM-44
+  takeover: true, // CRM-44
   escalations: USE_MOCK, // no Sprint 2 ticket
   aiActions: USE_MOCK, // Sprint 3 (ai-service)
   notifications: USE_MOCK, // CRM-51, CRM-57
