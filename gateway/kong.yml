@@ -105,6 +105,12 @@ services:
               origins: ["*"]
               methods: [GET, POST, OPTIONS]
               headers: [Content-Type, X-Widget-Key]
+      # Meta's webhook for WhatsApp: no token. The service checks Meta's X-Hub-Signature-256 signature
+      # on every message, and the verify token on the one-time GET. Body size stays capped by request-size-limiting.
+      - name: meta-webhook-route
+        paths:
+          - ~/api/v1/webhooks/meta$
+        strip_path: false
 
   - name: notification-service
     url: http://notification-service:8000

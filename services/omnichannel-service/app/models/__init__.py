@@ -19,6 +19,8 @@ class Conversation(Base):
     organization_id: Mapped[uuid.UUID]
     customer_id: Mapped[uuid.UUID]
     channel_code: Mapped[str] = mapped_column(String(32))
+    # The customer's handle on the channel (a WhatsApp number); replies are sent to it. Null for website chats.
+    external_identity: Mapped[str | None] = mapped_column(String(320))
     status: Mapped[str] = mapped_column(String(16), default="open")
     assigned_user_id: Mapped[uuid.UUID | None]
     ai_enabled: Mapped[bool] = mapped_column(Boolean, default=True)

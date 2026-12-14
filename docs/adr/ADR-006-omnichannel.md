@@ -23,3 +23,7 @@ The academic requirement is the pipeline from any channel into one agent. A real
 - Demos must say when traffic is simulated.
 - Live social channels remain future work with named environment variables.
 - Voice is transcript-in, text-out. It is not a phone system.
+
+## Update, 2026-12-14
+
+WhatsApp is now a real transport through Meta's Cloud API, with a test number during development. Messenger and Instagram remain simulated. Setup and limits: [WHATSAPP-SETUP.md](../integrations/WHATSAPP-SETUP.md).

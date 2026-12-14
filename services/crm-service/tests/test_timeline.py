@@ -209,3 +209,24 @@ def test_customer_lookup_returns_only_this_companys_names(client, org, customer)
     response = client.post("/internal/customers/lookup", json=body)
     assert response.status_code == 200
     assert response.json() == [{"id": str(customer), "full_name": "Nimal Perera"}]
+
+
+def test_whatsapp_sender_becomes_one_customer_with_name_and_phone(client, org):
+    body = {"organization_id": str(org), "external_identity": "94771234567", "channel": "whatsapp",
+            "full_name": "Kasun", "primary_phone": "+94771234567"}
+    first = client.post("/internal/customers/visitor", json=body)
+    assert first.status_code == 201, first.text
+    again = client.post("/internal/customers/visitor", json={**body, "full_name": "Someone else"})
+    assert again.json()["customer_id"] == first.json()["customer_id"]
+    saved = row_of(first.json()["customer_id"])
+    assert (saved.full_name, saved.primary_phone, saved.preferred_channel) == ("Kasun", "+94771234567", "whatsapp")
+    # The same number on the website is a different identity.
+    website = client.post("/internal/customers/visitor", json={**body, "channel": "website"})
+    assert website.json()["customer_id"] != first.json()["customer_id"]
+
+
+def row_of(customer_id):
+    with engine.connect() as connection:
+        return connection.execute(
+            text("SELECT full_name, primary_phone, preferred_channel FROM customers WHERE id = :c"), {"c": customer_id}
+        ).one()
