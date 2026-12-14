@@ -98,6 +98,8 @@ function ConversationView({ id }: { id: string }) {
   const mine = c.locked_by_user_id === me?.id;
   const lockedByOther = !!c.locked_by_user_id && !mine;
   const canSend = has('conversation.reply') && !lockedByOther;
+  // There is no AI until Sprint 3, so on the real API the takeover bar only talks about the lock.
+  const ai = FEATURES.aiActions;
   const run = (p: Promise<unknown>, ok: string) => p.then(() => toast(ok)).catch((e) => toast(errorMessage(e), true));
 
   const submit = (e: React.FormEvent) => {
@@ -128,27 +130,27 @@ function ConversationView({ id }: { id: string }) {
         {FEATURES.takeover && (
           c.ai_enabled ? (
             <div className="takeover ai">
-              <Bot size={18} color="var(--purple)" />
-              <span className="grow"><b>AI is handling this conversation.</b> It replies automatically and escalates when the policy requires.</span>
-              {has('conversation.reply') && <button className="btn btn-sm" onClick={() => setEscalating(true)}><ShieldAlert /> Escalate</button>}
-              {has('conversation.takeover') && <button className="btn btn-sm btn-primary" onClick={() => run(takeover.mutateAsync(c.id), 'You took over — AI is off')}><Hand /> Take over</button>}
+              {ai ? <Bot size={18} color="var(--purple)" /> : <Unlock size={18} color="var(--purple)" />}
+              <span className="grow">{ai ? <><b>AI is handling this conversation.</b> It replies automatically and escalates when the policy requires.</> : <><b>Nobody has locked this conversation.</b> Take over so only you can reply.</>}</span>
+              {FEATURES.escalations && has('conversation.reply') && <button className="btn btn-sm" onClick={() => setEscalating(true)}><ShieldAlert /> Escalate</button>}
+              {has('conversation.takeover') && <button className="btn btn-sm btn-primary" onClick={() => run(takeover.mutateAsync(c.id), ai ? 'You took over — AI is off' : 'You took over')}><Hand /> Take over</button>}
             </div>
           ) : mine ? (
             <div className="takeover mine">
               <Lock size={18} color="var(--green)" />
-              <span className="grow"><b>You are handling this conversation.</b> AI is off. Other staff can't reply.</span>
-              <button className="btn btn-sm" onClick={() => run(release.mutateAsync(c.id), 'Released — AI will reply to new messages')}><Unlock /> Release to AI</button>
+              <span className="grow"><b>You are handling this conversation.</b> {ai ? 'AI is off. ' : ''}Other staff can't reply.</span>
+              <button className="btn btn-sm" onClick={() => run(release.mutateAsync(c.id), ai ? 'Released — AI will reply to new messages' : 'Released')}><Unlock /> {ai ? 'Release to AI' : 'Release'}</button>
             </div>
           ) : lockedByOther ? (
             <div className="takeover human">
               <Lock size={18} color="var(--amber)" />
-              <span className="grow"><b>{c.locked_by_name}</b> is handling this conversation. AI is off.</span>
+              <span className="grow"><b>{c.locked_by_name}</b> is handling this conversation.{ai ? ' AI is off.' : ''}</span>
               {has('escalation.assign') && <button className="btn btn-sm" onClick={() => run(takeover.mutateAsync(c.id), 'Lock transferred to you')}>Transfer to me</button>}
             </div>
           ) : (
             <div className="takeover human">
               <Hand size={18} color="var(--amber)" />
-              <span className="grow"><b>Waiting for a human.</b> The AI stopped and handed this conversation to staff.</span>
+              <span className="grow"><b>Waiting for a human.</b> {ai ? 'The AI stopped and handed this conversation to staff.' : 'Take over to reply.'}</span>
               {has('conversation.takeover') && <button className="btn btn-sm btn-primary" onClick={() => run(takeover.mutateAsync(c.id), 'You took over')}><Hand /> Take over</button>}
             </div>
           )
@@ -158,7 +160,7 @@ function ConversationView({ id }: { id: string }) {
 
         <form className="composer" onSubmit={submit}>
           <label className="sr-only" htmlFor="reply">Reply</label>
-          <textarea id="reply" className="textarea grow" rows={1} placeholder={lockedByOther ? `Locked by ${c.locked_by_name}` : FEATURES.takeover && c.ai_enabled ? 'Reply as staff (AI stays on until you take over)…' : 'Write a reply…'}
+          <textarea id="reply" className="textarea grow" rows={1} placeholder={lockedByOther ? `Locked by ${c.locked_by_name}` : ai && c.ai_enabled ? 'Reply as staff (AI stays on until you take over)…' : 'Write a reply…'}
             value={text} onChange={(e) => setText(e.target.value)} disabled={!canSend} maxLength={4000}
             onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); submit(e); } }} />
           <button className="btn btn-primary" disabled={!canSend || !text.trim() || send.isPending}><Send /> Send</button>
