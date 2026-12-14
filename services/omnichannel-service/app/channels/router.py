@@ -6,9 +6,10 @@ from sqlalchemy.orm import Session
 
 from app.channels.base import CanonicalMessage, ChannelAdapter
 from app.channels.website import WebsiteChatAdapter
+from app.channels.whatsapp import WhatsAppAdapter
 from app.models import Conversation, Message
 
-ADAPTERS: dict[str, ChannelAdapter] = {a.code: a for a in (WebsiteChatAdapter(),)}
+ADAPTERS: dict[str, ChannelAdapter] = {a.code: a for a in (WebsiteChatAdapter(), WhatsAppAdapter())}
 
 
 def normalize(channel: str, payload: dict, headers: dict | None = None, body: bytes = b"") -> CanonicalMessage:

@@ -1,10 +1,13 @@
 import uuid
+from datetime import UTC, datetime, timedelta
 
-from sqlalchemy import Select, or_, select
+from sqlalchemy import Select, func, or_, select
 from sqlalchemy.dialects.postgresql import distinct_on
 from sqlalchemy.orm import Session
 
 from app.api.deps import Member
+from app.channels import whatsapp
+from app.core.config import get_settings
 from app.core.errors import AppError
 from app.models import Conversation, Escalation, Message
 from app.schemas.conversations import ConversationOut, MessageOut
@@ -126,6 +129,8 @@ def send_staff_reply(db: Session, member: Member, conversation_id: uuid.UUID, co
     if conversation.locked_by_user_id and conversation.locked_by_user_id != member.user_id:
         name = directory.user_names({conversation.locked_by_user_id}).get(conversation.locked_by_user_id, "Someone else")
         raise AppError(409, "CONVERSATION_LOCKED", f"{name} is handling this conversation")
+    # Sent before it is saved: a message WhatsApp refused must not look delivered in the inbox.
+    external_id = _deliver(db, conversation, content)
     if conversation.assigned_user_id is None:
         conversation.assigned_user_id = member.user_id
     message = Message(
@@ -135,6 +140,7 @@ def send_staff_reply(db: Session, member: Member, conversation_id: uuid.UUID, co
         direction="outbound",
         sender_type="staff",
         sender_user_id=member.user_id,
+        external_message_id=external_id,
         message_type="text",
         content=content,
     )
@@ -142,8 +148,30 @@ def send_staff_reply(db: Session, member: Member, conversation_id: uuid.UUID, co
     db.flush()
     conversation.last_message_at = message.created_at
     db.commit()
-    # The website widget reads new outbound messages by polling (CRM-48); other channels send through adapters later.
     return _message_views([message])[0]
+
+
+WHATSAPP_WINDOW = timedelta(hours=24)
+
+
+def _deliver(db: Session, conversation: Conversation, content: str) -> str | None:
+    """Sends a staff reply on the conversation's channel. Returns the channel's message id, if it has one."""
+    if conversation.channel_code == "website":
+        return None  # the website widget reads new outbound messages by polling (CRM-48)
+    if conversation.channel_code != "whatsapp" or not get_settings().whatsapp_connected or not conversation.external_identity:
+        raise AppError(409, "CHANNEL_NOT_CONNECTED", f"Replies on {conversation.channel_code} are not connected yet")
+    last_inbound = db.scalar(
+        select(func.max(Message.created_at)).where(
+            Message.conversation_id == conversation.id, Message.direction == "inbound"
+        )
+    )
+    # Checked here too, so staff get a clear answer without a round trip to Meta.
+    if last_inbound is None or datetime.now(UTC) - last_inbound > WHATSAPP_WINDOW:
+        raise AppError(
+            409, "WHATSAPP_WINDOW_CLOSED",
+            "More than 24 hours since the customer's last message. WhatsApp now only allows approved templates.",
+        )
+    return whatsapp.send_text(conversation.external_identity, content)
 
 
 def _active_escalation(db: Session, conversation_id: uuid.UUID) -> Escalation | None:
