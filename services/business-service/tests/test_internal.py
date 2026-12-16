@@ -9,21 +9,24 @@ from tests.conftest import insert_company, insert_membership, token_for
 READ = {"customer.read", "lead.read", "followup.read", "conversation.read", "notification.read"}
 
 # Written out by hand so a wrong migration fails here. Must match frontend/src/auth/permissions.ts.
+TASKS = {"task.read", "task.write"}
 EXPECTED_PERMISSIONS = {
     "admin": {"user.manage", "org.manage", "notification.read"},
     "marketing_manager": READ
+    | TASKS
     | {
         "customer.write", "lead.write", "lead.delete", "lead.assign.marketing", "call.log", "followup.write",
         "conversation.reply", "conversation.takeover", "escalation.read", "escalation.assign", "knowledge.read",
         "knowledge.write", "knowledge.publish", "analytics.read", "team.performance", "audit.read",
     },
-    "marketing_executive": READ | {"customer.write", "lead.write", "call.log", "followup.write"},
+    "marketing_executive": READ | TASKS | {"customer.write", "lead.write", "call.log", "followup.write"},
     "sales_manager": READ
+    | TASKS
     | {
         "lead.write", "lead.assign.sales", "visit.assign", "visit.manage", "analytics.read", "team.performance",
         "audit.read",
     },
-    "sales_executive": READ | {"lead.write", "visit.manage"},
+    "sales_executive": READ | TASKS | {"lead.write", "visit.manage"},
 }
 
 

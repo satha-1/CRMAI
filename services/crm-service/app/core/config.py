@@ -13,6 +13,7 @@ class Settings(BaseSettings):
     jwt_issuer: str = "crmai-auth"
     # Owns memberships, roles and permissions (ADR-012).
     business_service_url: str = "http://business-service:8000"
+    notification_service_url: str = "http://notification-service:8000"
 
 
 @lru_cache

@@ -37,6 +37,9 @@ PERMISSIONS = {
                              "team.performance", "audit.read"},
     "sales_executive": READ | {"lead.write", "visit.manage"},
 }
+for role in ("marketing_manager", "marketing_executive", "sales_manager", "sales_executive"):
+    PERMISSIONS[role] = PERMISSIONS[role] | {"task.read", "task.write"}
+SENT = []  # notifications the service tried to send
 MEMBERS = {}  # (organization_id, user_id) -> role
 
 
@@ -83,7 +86,7 @@ def database():
 @pytest.fixture(autouse=True)
 def clean_state(database, monkeypatch):
     from app.db.session import engine
-    from app.services import business_client
+    from app.services import business_client, notification_client
 
     with engine.begin() as connection:
         connection.execute(text("TRUNCATE customers CASCADE"))
@@ -94,6 +97,8 @@ def clean_state(database, monkeypatch):
         return None if role is None else {"role": role, "permissions": sorted(PERMISSIONS[role])}
 
     monkeypatch.setattr(business_client, "get_member_access", access)
+    SENT.clear()
+    monkeypatch.setattr(notification_client, "notify", lambda *args: SENT.append(args))
 
 
 @pytest.fixture

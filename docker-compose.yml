@@ -58,6 +58,7 @@ services:
       BUSINESS_DB_PASSWORD: ${BUSINESS_DB_PASSWORD:?Run scripts/setup-dev.sh first}
       CRM_DB_PASSWORD: ${CRM_DB_PASSWORD:?Run scripts/setup-dev.sh first}
       OMNICHANNEL_DB_PASSWORD: ${OMNICHANNEL_DB_PASSWORD:?Run scripts/setup-dev.sh first}
+      NOTIFICATION_DB_PASSWORD: ${NOTIFICATION_DB_PASSWORD:?Run scripts/setup-dev.sh first}
     volumes:
       - postgres-data:/var/lib/postgresql/data
       - ./postgres/init:/docker-entrypoint-initdb.d:ro
@@ -97,6 +98,7 @@ services:
       DATABASE_URL: postgresql+psycopg://crm_svc:${CRM_DB_PASSWORD:?Run scripts/setup-dev.sh first}@postgres:5432/crm_db
       JWT_PUBLIC_KEY_PATH: /run/secrets/jwt_public_key
       BUSINESS_SERVICE_URL: http://business-service:8000
+      NOTIFICATION_SERVICE_URL: http://notification-service:8000
     # Only the public key: this service checks tokens and cannot create them.
     secrets:
       - jwt_public_key
@@ -120,6 +122,13 @@ services:
       BUSINESS_SERVICE_URL: http://business-service:8000
       AUTH_SERVICE_URL: http://auth-service:8000
       CRM_SERVICE_URL: http://crm-service:8000
+      NOTIFICATION_SERVICE_URL: http://notification-service:8000
+      # WhatsApp Cloud API. Empty means WhatsApp is not connected (docs/integrations/WHATSAPP-SETUP.md).
+      META_APP_SECRET: ${META_APP_SECRET:-}
+      META_VERIFY_TOKEN: ${META_VERIFY_TOKEN:-}
+      WHATSAPP_ACCESS_TOKEN: ${WHATSAPP_ACCESS_TOKEN:-}
+      WHATSAPP_PHONE_NUMBER_ID: ${WHATSAPP_PHONE_NUMBER_ID:-}
+      WHATSAPP_ORGANIZATION_ID: ${WHATSAPP_ORGANIZATION_ID:-}
     # Only the public key: this service checks tokens and cannot create them.
     secrets:
       - jwt_public_key
@@ -132,6 +141,34 @@ services:
       timeout: 5s
       retries: 5
       start_period: 10s
+
+  notification-service:
+    build: ./services/notification-service
+    restart: unless-stopped
+    environment:
+      DATABASE_URL: postgresql+psycopg://notification_svc:${NOTIFICATION_DB_PASSWORD:?Run scripts/setup-dev.sh first}@postgres:5432/notification_db
+      JWT_PUBLIC_KEY_PATH: /run/secrets/jwt_public_key
+      BUSINESS_SERVICE_URL: http://business-service:8000
+    # Only the public key: this service checks tokens and cannot create them.
+    secrets:
+      - jwt_public_key
+    depends_on:
+      postgres:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/health')"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+
+  # Catches outgoing email in development (CRM-26). Runs only with: docker compose --profile mail up -d
+  # Inbox at http://localhost:8025; services send to SMTP_HOST=mailpit, SMTP_PORT=1025.
+  mailpit:
+    image: axllent/mailpit:v1.35.1
+    profiles: [mail]
+    ports:
+      - "127.0.0.1:8025:8025"
 
   # Runs only with: docker compose run --rm --build auth-service-test
   auth-service-test:
@@ -177,6 +214,18 @@ services:
       target: test
     environment:
       DATABASE_URL: postgresql+psycopg://crmai:${POSTGRES_PASSWORD:?Run scripts/setup-dev.sh first}@postgres:5432/omnichannel_test
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  # Runs only with: docker compose run --rm --build notification-service-test
+  notification-service-test:
+    profiles: [test]
+    build:
+      context: ./services/notification-service
+      target: test
+    environment:
+      DATABASE_URL: postgresql+psycopg://crmai:${POSTGRES_PASSWORD:?Run scripts/setup-dev.sh first}@postgres:5432/notification_test
     depends_on:
       postgres:
         condition: service_healthy

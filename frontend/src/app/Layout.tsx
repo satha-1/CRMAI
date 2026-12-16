@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react';
+import { useLiveUpdates } from '@/api/live';
 import { NavLink, Outlet, useLocation } from 'react-router-dom';
 import {
-  BarChart3, BookOpen, CalendarClock, Filter, Home, Inbox, LogOut, MapPin, Menu, PhoneCall, Settings, UserPlus, Users, UsersRound, ExternalLink,
+  BarChart3, BookOpen, CalendarClock, CheckSquare, Filter, Home, Inbox, LogOut, MapPin, Menu, PhoneCall, Settings, UserPlus, Users, UsersRound, ExternalLink,
 } from 'lucide-react';
 import { useAuth } from '@/auth/AuthProvider';
 import { USE_MOCK } from '@/api/client';
@@ -17,6 +18,7 @@ type Item = { to: string; label: string; icon: typeof Home; end?: boolean };
 const overview: Item = { to: '/', label: 'Overview', icon: Home, end: true };
 const customers: Item = { to: '/customers', label: 'Customers', icon: UsersRound };
 const followups: Item = { to: '/followups', label: 'Follow-ups', icon: CalendarClock };
+const tasks: Item = { to: '/tasks', label: 'Tasks', icon: CheckSquare };
 // Each role gets only the pages it works with.
 const NAV: Record<Role, Item[]> = {
   admin: [
@@ -31,6 +33,7 @@ const NAV: Record<Role, Item[]> = {
     { to: '/inbox', label: 'Customer messages', icon: Inbox },
     customers,
     followups,
+    tasks,
     { to: '/knowledge', label: 'AI knowledge', icon: BookOpen },
   ],
   marketing_executive: [
@@ -39,6 +42,7 @@ const NAV: Record<Role, Item[]> = {
     { to: '/leads', label: 'My leads', icon: Filter },
     customers,
     followups,
+    tasks,
   ],
   sales_manager: [
     overview,
@@ -47,6 +51,7 @@ const NAV: Record<Role, Item[]> = {
     { to: '/performance', label: 'Team performance', icon: BarChart3 },
     customers,
     followups,
+    tasks,
   ],
   sales_executive: [
     overview,
@@ -54,11 +59,13 @@ const NAV: Record<Role, Item[]> = {
     { to: '/leads', label: 'My deals', icon: Filter },
     customers,
     followups,
+    tasks,
   ],
 };
 
 export function Layout() {
   const { me, org, role, has, logout } = useAuth();
+  useLiveUpdates(org?.id);
   const [open, setOpen] = useState(false);
   const loc = useLocation();
   useEffect(() => setOpen(false), [loc.pathname]);

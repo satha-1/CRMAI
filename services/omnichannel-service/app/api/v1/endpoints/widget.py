@@ -19,7 +19,7 @@ from app.schemas.widget import (
     WidgetMessageOut,
     WidgetMessagePage,
 )
-from app.services import business_client, directory
+from app.services import business_client, directory, live
 
 # Public routes: no staff token. The company comes from the widget key (API specification, Public widget).
 router = APIRouter(prefix="/widget", tags=["widget"])
@@ -69,11 +69,12 @@ def create_session(
     db: Session = Depends(get_db),
 ):
     _limit_sessions(_client_ip(request))
-    customer_id = directory.create_visitor(organization_id)
+    session_id = uuid.uuid4()
+    customer_id = directory.create_visitor(organization_id, str(session_id))
     conversation = Conversation(organization_id=organization_id, customer_id=customer_id, channel_code="website", status="open")
     db.add(conversation)
     db.flush()
-    session = WidgetSession(organization_id=organization_id, customer_id=customer_id, conversation_id=conversation.id)
+    session = WidgetSession(id=session_id, organization_id=organization_id, customer_id=customer_id, conversation_id=conversation.id)
     db.add(session)
     db.commit()
     return SessionOut(visitor_session_id=session.id, conversation_id=conversation.id, customer_id=customer_id)
@@ -102,6 +103,7 @@ def send_message(
         raise AppError(429, "RATE_LIMITED", "You are sending messages too fast. Wait a moment")
     message = channel_router.store_inbound(db, conversation, inbound)
     db.commit()
+    live.message_created(organization_id, conversation.id)
     return WidgetMessageAccepted(message_id=message.id)
 
 

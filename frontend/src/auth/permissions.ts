@@ -8,15 +8,16 @@
 import type { Permission, Role, Team } from '@/api/types';
 
 const BASE: Permission[] = ['customer.read', 'lead.read', 'followup.read', 'conversation.read', 'notification.read'];
+const TASKS: Permission[] = ['task.read', 'task.write'];
 
 const MATRIX: Record<Role, Permission[]> = {
   admin: ['user.manage', 'org.manage', 'notification.read'],
-  marketing_manager: [...BASE, 'customer.write', 'lead.write', 'lead.delete', 'lead.assign.marketing', 'call.log', 'followup.write',
+  marketing_manager: [...BASE, ...TASKS, 'customer.write', 'lead.write', 'lead.delete', 'lead.assign.marketing', 'call.log', 'followup.write',
     'conversation.reply', 'conversation.takeover', 'escalation.read', 'escalation.assign',
     'knowledge.read', 'knowledge.write', 'knowledge.publish', 'analytics.read', 'team.performance', 'audit.read'],
-  marketing_executive: [...BASE, 'customer.write', 'lead.write', 'call.log', 'followup.write'],
-  sales_manager: [...BASE, 'lead.write', 'lead.assign.sales', 'visit.assign', 'visit.manage', 'analytics.read', 'team.performance', 'audit.read'],
-  sales_executive: [...BASE, 'lead.write', 'visit.manage'],
+  marketing_executive: [...BASE, ...TASKS, 'customer.write', 'lead.write', 'call.log', 'followup.write'],
+  sales_manager: [...BASE, ...TASKS, 'lead.write', 'lead.assign.sales', 'visit.assign', 'visit.manage', 'analytics.read', 'team.performance', 'audit.read'],
+  sales_executive: [...BASE, ...TASKS, 'lead.write', 'visit.manage'],
 };
 
 export const permissionsFor = (role: Role): Permission[] => MATRIX[role] ?? [];

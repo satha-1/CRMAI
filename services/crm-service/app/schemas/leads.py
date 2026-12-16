@@ -2,7 +2,7 @@
 import uuid
 from datetime import datetime
 from decimal import Decimal
-from typing import Annotated, Literal
+from typing import Annotated, Literal, get_args
 
 from pydantic import (
     BaseModel,
@@ -130,8 +130,34 @@ class LeadPage(BaseModel):
 
 # Lead filtering parameters.
 class LeadQuery(BaseModel):
-    status: LeadStatus | None = None
+    # One status or several, comma-separated: "new,contacted".
+    status: str | None = None
+    unassigned: Literal["marketing", "sales"] | None = None
+
+    @field_validator("status")
+    @classmethod
+    def known_statuses(cls, value):
+        if value is None:
+            return None
+        statuses = [part.strip() for part in value.split(",")]
+        if not all(part in get_args(LeadStatus) for part in statuses):
+            raise ValueError("Unknown lead status")
+        return ",".join(statuses)
     assignee: Literal["me"] | uuid.UUID | None = None
     customer_id: uuid.UUID | None = None
     limit: int = Field(default=20, ge=1, le=100)
     cursor: str | None = None
+
+
+class LeadAssignIn(BaseModel):
+    team: Literal["marketing", "sales"]
+    user_id: uuid.UUID
+    lead_ids: list[uuid.UUID] = Field(min_length=1, max_length=100)
+    call_by: datetime | None = None
+
+
+class CallAssignIn(BaseModel):
+    user_id: uuid.UUID
+    lead_ids: list[uuid.UUID] = Field(min_length=1, max_length=100)
+    call_at: datetime
+    instruction: Annotated[str, StringConstraints(strip_whitespace=True, max_length=400)] = ""

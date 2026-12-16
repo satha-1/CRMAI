@@ -39,6 +39,24 @@ def get_conversation(
     return conversation_service.view(db, member, conversation_service.get_conversation(db, member, conversation_id))
 
 
+@router.post("/conversations/{conversation_id}/takeover", response_model=ConversationOut)
+def takeover(
+    conversation_id: uuid.UUID,
+    member: Member = Depends(require_permission("conversation.takeover")),
+    db: Session = Depends(get_db),
+):
+    return conversation_service.takeover(db, member, conversation_id)
+
+
+@router.post("/conversations/{conversation_id}/release", response_model=ConversationOut)
+def release(
+    conversation_id: uuid.UUID,
+    member: Member = Depends(require_permission("conversation.read")),
+    db: Session = Depends(get_db),
+):
+    return conversation_service.release(db, member, conversation_id)
+
+
 @router.get("/conversations/{conversation_id}/messages", response_model=MessagePage)
 def list_messages(
     conversation_id: uuid.UUID,

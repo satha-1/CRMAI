@@ -7,7 +7,7 @@ from sqlalchemy.exc import IntegrityError
 
 from app.db.session import engine
 from app.services import directory
-from tests.conftest import STAFF, insert_conversation, insert_message, member
+from tests.conftest import SENT, STAFF, insert_conversation, insert_message, member
 
 
 @pytest.fixture
@@ -211,3 +211,37 @@ def test_same_provider_message_is_stored_once(org):
         connection.execute(insert, {"org": org, "c": conversation})
     with pytest.raises(IntegrityError), engine.begin() as connection:
         connection.execute(insert, {"org": org, "c": conversation})
+
+
+def test_takeover_locks_the_conversation_and_release_frees_it(client, org):
+    first, first_headers = member(org)
+    _, executive = member(org, "marketing_executive")
+    _, second_headers = member(org)
+    with engine.begin() as connection:
+        conversation = insert_conversation(connection, org)
+    url = f"/api/v1/conversations/{conversation}"
+    assert client.post(url + "/takeover", headers=executive).status_code == 403
+    taken = client.post(url + "/takeover", headers=first_headers).json()
+    assert (taken["locked_by_user_id"], taken["assigned_user_id"]) == (str(first), str(first))
+    assert (taken["ai_enabled"], taken["status"]) == (False, "assigned")
+    released = client.post(url + "/release", headers=first_headers).json()
+    assert (released["locked_by_user_id"], released["ai_enabled"], released["status"]) == (None, True, "open")
+    # A marketing manager is also a supervisor, so can move another person's lock.
+    client.post(url + "/takeover", headers=first_headers)
+    assert SENT == []
+    assert client.post(url + "/takeover", headers=second_headers).status_code == 200
+    # The person who lost the lock is told.
+    assert [(n[1], n[2]) for n in SENT] == [(first, "conversation_assigned")]
+
+
+def test_takeover_and_release_respect_the_lock_and_the_company(client, org):
+    holder, _ = member(org)
+    _, sales = member(org, "sales_manager")
+    _, outsider = member(uuid.uuid4())
+    with engine.begin() as connection:
+        locked = insert_conversation(connection, org, status="assigned", assigned=holder, locked=holder)
+        closed = insert_conversation(connection, org, "Amina Shah", status="closed")
+    assert client.post(f"/api/v1/conversations/{locked}/release", headers=sales).status_code == 403
+    assert client.post(f"/api/v1/conversations/{locked}/takeover", headers=outsider).status_code == 404
+    _, manager = member(org)
+    assert client.post(f"/api/v1/conversations/{closed}/takeover", headers=manager).status_code == 409

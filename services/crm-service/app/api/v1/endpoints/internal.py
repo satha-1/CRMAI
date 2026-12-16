@@ -1,4 +1,5 @@
 import uuid
+from typing import Literal
 
 from fastapi import APIRouter, Depends
 from pydantic import BaseModel, Field
@@ -6,7 +7,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.api.deps import get_db
-from app.models import Customer
+from app.models import Customer, CustomerContact
 from app.services import journey_service
 
 # Kong has no route to /internal and this service publishes no port, so only other containers reach it.
@@ -32,8 +33,17 @@ def lookup_customers(body: CustomerLookupIn, db: Session = Depends(get_db)):
     return [CustomerNameOut(id=row.id, full_name=row.full_name) for row in db.execute(query)]
 
 
+CHANNEL_NAMES = {"website": "the website", "whatsapp": "WhatsApp", "facebook": "Messenger", "instagram": "Instagram"}
+
+
 class VisitorIn(BaseModel):
     organization_id: uuid.UUID
+    # The sender's handle on that channel: the widget's visitor_session_id, or a WhatsApp number (wa_id).
+    external_identity: str | None = Field(default=None, min_length=1, max_length=320)
+    channel: Literal["website", "whatsapp", "facebook", "instagram"] = "website"
+    # What the channel tells us about a new sender, for example a WhatsApp profile name and number.
+    full_name: str | None = Field(default=None, min_length=1, max_length=160)
+    primary_phone: str | None = Field(default=None, min_length=1, max_length=32)
 
 
 class VisitorOut(BaseModel):
@@ -42,20 +52,44 @@ class VisitorOut(BaseModel):
 
 @router.post("/customers/visitor", response_model=VisitorOut, status_code=201)
 def create_visitor(body: VisitorIn, db: Session = Depends(get_db)):
-    """A website chat visitor becomes a provisional customer, so the inbox and timeline have someone to show."""
+    """Finds the customer behind a channel identity, or makes a provisional one (CRM-30)."""
+    # Only this exact identity matches. An email or phone a visitor types is not proof of who they are.
+    if body.external_identity:
+        known = db.scalar(
+            select(CustomerContact.customer_id).where(
+                CustomerContact.organization_id == body.organization_id,
+                CustomerContact.channel_code == body.channel,
+                CustomerContact.external_identity == body.external_identity,
+            )
+        )
+        if known:
+            return VisitorOut(customer_id=known)
     customer = Customer(
-        organization_id=body.organization_id, full_name="Website visitor", status="provisional", preferred_channel="website"
+        organization_id=body.organization_id,
+        full_name=body.full_name or ("Website visitor" if body.channel == "website" else f"{CHANNEL_NAMES[body.channel]} contact"),
+        primary_phone=body.primary_phone,
+        status="provisional",
+        preferred_channel=body.channel,
     )
     db.add(customer)
     db.flush()
+    if body.external_identity:
+        db.add(
+            CustomerContact(
+                organization_id=body.organization_id,
+                customer_id=customer.id,
+                channel_code=body.channel,
+                external_identity=body.external_identity,
+            )
+        )
     journey_service.append(
         db,
         organization_id=body.organization_id,
         customer_id=customer.id,
         event_type="first_contact",
-        summary="Started a chat on the website",
+        summary="Started a chat on the website" if body.channel == "website" else f"First message on {CHANNEL_NAMES[body.channel]}",
         actor_type="system",
-        channel_code="website",
+        channel_code=body.channel,
     )
     db.commit()
     return VisitorOut(customer_id=customer.id)

@@ -74,7 +74,7 @@ services:
     routes:
       - name: crm-routes
         paths:
-          - ~/api/v1/(customers|leads|followups|tasks|calls|visits)(/|$)
+          - ~/api/v1/(customers|leads|followups|tasks|calls|visits|team)(/|$)
         strip_path: false
         plugins:
           - name: jwt
@@ -94,6 +94,22 @@ services:
             config:
               uri_param_names: []
               claims_to_verify: [exp]
+      # Live updates for the staff console (CRM-49). Browsers cannot send headers on a WebSocket,
+      # so the token comes as ?jwt=, and only on this route.
+      - name: inbox-socket-route
+        paths:
+          - ~/api/v1/ws/inbox$
+        strip_path: false
+        plugins:
+          - name: jwt
+            config:
+              uri_param_names: [jwt]
+              claims_to_verify: [exp]
+      # Live updates for the chat widget. No token: the service checks ?key= and the visitor's session.
+      - name: widget-socket-route
+        paths:
+          - ~/api/v1/ws/widget$
+        strip_path: false
       # The website chat widget: visitors have no token. The service checks the X-Widget-Key header.
       - name: widget-public-routes
         paths:
@@ -105,3 +121,22 @@ services:
               origins: ["*"]
               methods: [GET, POST, OPTIONS]
               headers: [Content-Type, X-Widget-Key]
+      # Meta's webhook for WhatsApp: no token. The service checks Meta's X-Hub-Signature-256 signature
+      # on every message, and the verify token on the one-time GET. Body size stays capped by request-size-limiting.
+      - name: meta-webhook-route
+        paths:
+          - ~/api/v1/webhooks/meta$
+        strip_path: false
+
+  - name: notification-service
+    url: http://notification-service:8000
+    routes:
+      - name: notification-routes
+        paths:
+          - ~/api/v1/notifications(/|$)
+        strip_path: false
+        plugins:
+          - name: jwt
+            config:
+              uri_param_names: []
+              claims_to_verify: [exp]
