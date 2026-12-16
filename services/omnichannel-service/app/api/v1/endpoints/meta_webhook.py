@@ -17,7 +17,7 @@ from app.core.config import get_settings
 from app.core.errors import AppError
 from app.db.session import SessionLocal
 from app.models import Conversation
-from app.services import directory
+from app.services import directory, live
 
 logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/webhooks", tags=["webhooks"])
@@ -99,4 +99,5 @@ def _store(db: Session, organization_id, message, sender: Sender) -> bool:
         return False
     channel_router.store_inbound(db, conversation, message)
     db.commit()
+    live.message_created(organization_id, conversation.id)
     return True

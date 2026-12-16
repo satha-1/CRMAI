@@ -11,7 +11,7 @@ from app.core.config import get_settings
 from app.core.errors import AppError
 from app.models import Conversation, Escalation, Message
 from app.schemas.conversations import ConversationOut, MessageOut
-from app.services import directory, notification_client
+from app.services import directory, live, notification_client
 
 
 def _scoped(query: Select, member: Member) -> Select:
@@ -148,6 +148,7 @@ def send_staff_reply(db: Session, member: Member, conversation_id: uuid.UUID, co
     db.flush()
     conversation.last_message_at = message.created_at
     db.commit()
+    live.message_created(member.organization_id, conversation.id)
     return _message_views([message])[0]
 
 

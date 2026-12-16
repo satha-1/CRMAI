@@ -1,6 +1,6 @@
 import uuid
 
-from tests.conftest import member
+from tests.conftest import PUSHED, member
 
 
 def notify(client, org_id, user_id, title="New task"):
@@ -34,3 +34,9 @@ def test_signing_in_is_required_and_bad_types_are_refused(client):
         "entity_type": "task", "entity_id": str(uuid.uuid4()),
     }
     assert client.post("/internal/notifications", json=body).status_code == 400
+
+
+def test_a_saved_notification_is_pushed_to_the_persons_console(client):
+    org_id, user_id = uuid.uuid4(), uuid.uuid4()
+    notify(client, org_id, user_id)
+    assert PUSHED == [(org_id, user_id)]

@@ -38,6 +38,7 @@ export const session = {
   },
   refreshToken: () => safeGet('crmai.refresh'),
   hasAccess: () => accessToken !== null,
+  accessToken: () => accessToken,
   setOrganization(id: string | null) {
     organizationId = id;
     safeSet('crmai.org', id);

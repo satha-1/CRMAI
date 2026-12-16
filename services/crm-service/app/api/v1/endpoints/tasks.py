@@ -18,7 +18,7 @@ router = APIRouter(prefix="/tasks", tags=["tasks"])
 def check_assignee(member: Member, user_id: uuid.UUID | None) -> None:
     if user_id is not None and user_id != member.user_id:
         if business_client.get_member_access(member.organization_id, user_id) is None:
-            raise AppError(400, "VALIDATION_FAILED", "The assignee is not in this workspace")
+            raise AppError(400, "VALIDATION_ERROR", "The assignee is not in this workspace")
 
 
 def tell_assignee(member: Member, task: Task) -> None:
@@ -38,7 +38,7 @@ def create_task(
     if body.customer_id is not None:
         customer = db.get(Customer, body.customer_id)
         if customer is None or customer.organization_id != member.organization_id:
-            raise AppError(400, "VALIDATION_FAILED", "Customer not found")
+            raise AppError(400, "VALIDATION_ERROR", "Customer not found")
     check_assignee(member, body.assigned_user_id)
     task = Task(
         organization_id=member.organization_id,
@@ -76,7 +76,7 @@ def list_tasks(
     try:
         offset = int(cursor) if cursor else 0
     except ValueError:
-        raise AppError(400, "VALIDATION_FAILED", "Invalid cursor") from None
+        raise AppError(400, "VALIDATION_ERROR", "Invalid cursor") from None
     # shortcut: offset cursor, same as follow-ups.
     rows = list(db.scalars(query.order_by(Task.created_at.desc(), Task.id).offset(offset).limit(limit + 1)))
     more = len(rows) > limit

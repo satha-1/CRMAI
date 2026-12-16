@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Bot, Send, UserRound } from 'lucide-react';
 import { ApiError, USE_MOCK } from '@/api/client';
+import { useSocket } from '@/api/live';
 import type { Message, Page, WidgetSession } from '@/api/types';
 import { time } from '@/lib/format';
 import { FEATURES } from '@/lib/features';
@@ -97,6 +98,7 @@ export function WidgetApp() {
   }, [session]);
 
   // The real backend pushes on /ws/widget; polling is the documented fallback when the socket drops.
+  useSocket(session ? `/ws/widget?key=${encodeURIComponent(KEY)}&visitor_session_id=${session.visitor_session_id}` : null, () => { load(); });
   useEffect(() => {
     load();
     const t = setInterval(load, 2500);

@@ -162,6 +162,14 @@ services:
       retries: 5
       start_period: 10s
 
+  # Catches outgoing email in development (CRM-26). Runs only with: docker compose --profile mail up -d
+  # Inbox at http://localhost:8025; services send to SMTP_HOST=mailpit, SMTP_PORT=1025.
+  mailpit:
+    image: axllent/mailpit:v1.35.1
+    profiles: [mail]
+    ports:
+      - "127.0.0.1:8025:8025"
+
   # Runs only with: docker compose run --rm --build auth-service-test
   auth-service-test:
     profiles: [test]
