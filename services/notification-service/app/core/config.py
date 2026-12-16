@@ -13,6 +13,7 @@ class Settings(BaseSettings):
     jwt_issuer: str = "crmai-auth"
     # Memberships and permissions (ADR-012).
     business_service_url: str = "http://business-service:8000"
+    omnichannel_service_url: str = "http://omnichannel-service:8000"
 
 
 @lru_cache

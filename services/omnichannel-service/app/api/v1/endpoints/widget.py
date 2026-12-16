@@ -19,7 +19,7 @@ from app.schemas.widget import (
     WidgetMessageOut,
     WidgetMessagePage,
 )
-from app.services import business_client, directory
+from app.services import business_client, directory, live
 
 # Public routes: no staff token. The company comes from the widget key (API specification, Public widget).
 router = APIRouter(prefix="/widget", tags=["widget"])
@@ -103,6 +103,7 @@ def send_message(
         raise AppError(429, "RATE_LIMITED", "You are sending messages too fast. Wait a moment")
     message = channel_router.store_inbound(db, conversation, inbound)
     db.commit()
+    live.message_created(organization_id, conversation.id)
     return WidgetMessageAccepted(message_id=message.id)
 
 

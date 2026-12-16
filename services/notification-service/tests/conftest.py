@@ -70,14 +70,19 @@ def database():
     command.upgrade(Config("alembic.ini"), "head")
 
 
+PUSHED = []  # notification.created pushes sent to omnichannel-service
+
+
 @pytest.fixture(autouse=True)
 def clean_state(database, monkeypatch):
     from app.db.session import engine
-    from app.services import business_client
+    from app.services import business_client, live_client
 
     with engine.begin() as connection:
         connection.execute(text("TRUNCATE notifications"))
     MEMBERS.clear()
+    PUSHED.clear()
+    monkeypatch.setattr(live_client, "notification_created", lambda org_id, user_id: PUSHED.append((org_id, user_id)))
 
     def access(org_id, user_id):
         role = MEMBERS.get((org_id, user_id))

@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { useLiveUpdates } from '@/api/live';
 import { NavLink, Outlet, useLocation } from 'react-router-dom';
 import {
   BarChart3, BookOpen, CalendarClock, CheckSquare, Filter, Home, Inbox, LogOut, MapPin, Menu, PhoneCall, Settings, UserPlus, Users, UsersRound, ExternalLink,
@@ -64,6 +65,7 @@ const NAV: Record<Role, Item[]> = {
 
 export function Layout() {
   const { me, org, role, has, logout } = useAuth();
+  useLiveUpdates(org?.id);
   const [open, setOpen] = useState(false);
   const loc = useLocation();
   useEffect(() => setOpen(false), [loc.pathname]);

@@ -108,7 +108,7 @@ def list_followups(
     try:
         offset = int(cursor) if cursor else 0
     except ValueError:
-        raise AppError(400, "VALIDATION_FAILED", "Invalid cursor") from None
+        raise AppError(400, "VALIDATION_ERROR", "Invalid cursor") from None
     # shortcut: offset cursor, fine for the follow-ups one company has; switch to a keyset cursor if it grows.
     rows = list(db.scalars(query.order_by(FollowUp.scheduled_at, FollowUp.id).offset(offset).limit(limit + 1)))
     more = len(rows) > limit
