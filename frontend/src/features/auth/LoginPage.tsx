@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Link, Navigate, useLocation, useNavigate } from 'react-router-dom';
+import { Link, Navigate, useNavigate } from 'react-router-dom';
 import { Bot, Building2, ShieldCheck, Sparkles } from 'lucide-react';
 import { useAuth } from '@/auth/AuthProvider';
 import { USE_MOCK, errorMessage } from '@/api/client';
@@ -35,7 +35,6 @@ export function AuthArt() {
 export function LoginPage() {
   const { me, login } = useAuth();
   const nav = useNavigate();
-  const loc = useLocation() as { state?: { from?: string } };
   const [email, setEmail] = useState(USE_MOCK ? 'marketing.manager@crmai.example' : '');
   const [password, setPassword] = useState(USE_MOCK ? 'password123' : '');
   const [err, setErr] = useState('');
@@ -46,7 +45,8 @@ export function LoginPage() {
     setBusy(true); setErr('');
     try {
       await login(address, secret);
-      nav(loc.state?.from ?? '/', { replace: true });
+      // Always the new person's own home: a page remembered from before may belong to another account's role.
+      nav('/', { replace: true });
     } catch (x) { setErr(errorMessage(x)); } finally { setBusy(false); }
   };
   const submit = (e: React.FormEvent) => { e.preventDefault(); signIn(email, password); };

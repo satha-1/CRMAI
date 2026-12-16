@@ -8,8 +8,8 @@ from app.core.errors import AppError
 from app.repositories import membership_repository
 from sqlalchemy import select
 from app.models import Organization
-from app.schemas.business import AccessOut, MemberAccessOut, OrganizationIn, OrganizationOut, WorkspaceIn
-from app.services import access_service, organization_service
+from app.schemas.business import AccessOut, MemberAccessOut, OrganizationIn, OrganizationOut, StaffPage, WorkspaceIn
+from app.services import access_service, organization_service, staff_service
 
 # Kong has no route to /internal and this service publishes no port, so only other containers reach it.
 router = APIRouter(prefix="/internal", tags=["internal"])
@@ -36,6 +36,12 @@ def get_member_access(organization_id: uuid.UUID, user_id: uuid.UUID, db: Sessio
     if membership is None or not membership.is_active:
         raise AppError(404, "NOT_FOUND", "Not a member of this workspace")
     return MemberAccessOut(role=membership.role.name, permissions=sorted(p.code for p in membership.role.permissions))
+
+
+@router.get("/organizations/{organization_id}/staff", response_model=StaffPage)
+def list_staff(organization_id: uuid.UUID, db: Session = Depends(get_db)):
+    """crm-service builds a manager's team view from this: names, roles and who reports to whom."""
+    return staff_service.list_staff(db, organization_id)
 
 
 @router.get("/widget-keys/{widget_key}")

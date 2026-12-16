@@ -32,3 +32,16 @@ def get_member_access(organization_id: uuid.UUID, user_id: uuid.UUID) -> dict | 
     except (urllib.error.URLError, TimeoutError):
         logger.exception("Could not reach business-service")
     raise AppError(502, "UPSTREAM_FAILED", "Could not check your permissions. Try again in a moment")
+
+
+def list_staff(organization_id: uuid.UUID) -> list[dict]:
+    """Everyone in the workspace with role, manager_id and is_active (business-service owns memberships)."""
+    url = f"{get_settings().business_service_url}/internal/organizations/{organization_id}/staff"
+    try:
+        with urllib.request.urlopen(url, timeout=10) as response:
+            return json.load(response)["items"]
+    except urllib.error.HTTPError as e:
+        logger.error("business-service returned %s for the staff list", e.code)
+    except (urllib.error.URLError, TimeoutError):
+        logger.exception("Could not reach business-service")
+    raise AppError(502, "UPSTREAM_FAILED", "Could not load your team. Try again in a moment")
