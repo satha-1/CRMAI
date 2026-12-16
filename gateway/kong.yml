@@ -74,7 +74,7 @@ services:
     routes:
       - name: crm-routes
         paths:
-          - ~/api/v1/(customers|leads|followups|tasks|calls|visits)(/|$)
+          - ~/api/v1/(customers|leads|followups|tasks|calls|visits|team)(/|$)
         strip_path: false
         plugins:
           - name: jwt

@@ -18,9 +18,10 @@ from sqlalchemy.orm import Session
 from app.api.deps import Member, get_db, require_permission
 from app.core.config import get_settings
 from app.core.errors import AppError, _error_response
-from app.models import Customer, CustomerContact, Lead
-from app.schemas.leads import LeadIn, LeadOut, LeadPage, LeadQuery
-from app.services import journey_service
+from app.api.deps import get_member
+from app.models import Customer, CustomerContact, FollowUp, Lead
+from app.schemas.leads import CallAssignIn, LeadAssignIn, LeadIn, LeadOut, LeadPage, LeadQuery
+from app.services import journey_service, notification_client
 
 
 router = APIRouter(prefix="/leads", tags=["leads"])
@@ -294,13 +295,20 @@ def list_leads(
 
     if query.status is not None:
         statement = statement.where(
-            Lead.status == query.status
+            Lead.status.in_(query.status.split(","))
         )
 
     if query.customer_id is not None:
         statement = statement.where(
             Lead.customer_id == query.customer_id
         )
+
+    # shortcut: a lead has one owner, so "waiting for sales" means every qualified lead; add a
+    # sales_user_id column if marketing and sales owners must both be kept.
+    if query.unassigned == "marketing":
+        statement = statement.where(Lead.assigned_user_id.is_(None), Lead.status.in_(("new", "contacted")))
+    elif query.unassigned == "sales":
+        statement = statement.where(Lead.status == "qualified")
 
     if query.assignee is not None:
         assignee = (
@@ -340,6 +348,93 @@ def list_leads(
             if has_more else None
         ),
     )
+
+
+MANAGER = {"marketing": "lead.assign.marketing", "sales": "lead.assign.sales"}
+EXECUTIVE = {"marketing": "marketing_executive", "sales": "sales_executive"}
+
+
+def executive_in_team(member: Member, team: str, user_id: uuid.UUID) -> dict:
+    """The manager may assign this person: an active executive of their team who reports to them or to no one."""
+    if MANAGER[team] not in member.permissions:
+        raise AppError(403, "FORBIDDEN", "You do not have permission to do this")
+    person = next((s for s in business_client.list_staff(member.organization_id) if s["id"] == str(user_id)), None)
+    if person is None or not person["is_active"] or person["role"] != EXECUTIVE[team]:
+        raise AppError(400, "VALIDATION_ERROR", f"Pick an active {team} executive")
+    if person["manager_id"] not in (None, str(member.user_id)):
+        raise AppError(400, "VALIDATION_ERROR", f"{person['full_name']} reports to another manager")
+    return person
+
+
+def locked_leads(db: Session, member: Member, lead_ids: list[uuid.UUID]) -> list[Lead]:
+    ids = list(dict.fromkeys(lead_ids))
+    leads = db.scalars(scoped_leads(member).where(Lead.id.in_(ids)).with_for_update()).all()
+    if len(leads) != len(ids):
+        raise AppError(404, "NOT_FOUND", "One of these leads was not found")
+    return leads
+
+
+@router.post("/assign")
+def assign_leads(body: LeadAssignIn, member: Member = Depends(get_member), db: Session = Depends(get_db)):
+    """A manager gives leads to an executive in their team; with call_by, the executive also gets a call follow-up."""
+    person = executive_in_team(member, body.team, body.user_id)
+    if body.call_by is not None and body.call_by <= datetime.now(body.call_by.tzinfo):
+        raise AppError(400, "VALIDATION_ERROR", '"Call by" must be in the future')
+    leads = locked_leads(db, member, body.lead_ids)
+    for lead in leads:
+        if body.team == "sales" and lead.status != "qualified":
+            raise AppError(409, "CONFLICT", f"{lead.title} has not been handed over to sales yet")
+        lead.assigned_user_id = body.user_id
+        if body.call_by is not None:
+            db.add(FollowUp(
+                organization_id=member.organization_id, customer_id=lead.customer_id, lead_id=lead.id,
+                assigned_user_id=body.user_id, channel_code="voice", scheduled_at=body.call_by,
+                reason=f"Call about {lead.title}", status="scheduled", created_actor_type="user",
+                created_actor_id=member.user_id,
+            ))
+        journey_service.append(
+            db, organization_id=member.organization_id, customer_id=lead.customer_id, lead_id=lead.id,
+            event_type="profile_updated", summary=f"Assigned to {person['full_name']} ({body.team})",
+            actor_type="user", actor_id=member.user_id, visibility="staff",
+        )
+    db.commit()
+    count = len(leads)
+    notification_client.notify(
+        member.organization_id, body.user_id, "task_assigned",
+        f"{count} lead{'s' if count > 1 else ''} assigned to you", "lead", leads[0].id,
+    )
+    return {"assigned": count}
+
+
+@router.post("/assign-calls")
+def assign_calls(body: CallAssignIn, member: Member = Depends(get_member), db: Session = Depends(get_db)):
+    """A marketing manager books a call: executive, time and what to say. Each becomes the executive's follow-up."""
+    person = executive_in_team(member, "marketing", body.user_id)
+    if body.call_at <= datetime.now(body.call_at.tzinfo):
+        raise AppError(400, "VALIDATION_ERROR", "Call time must be in the future")
+    leads = locked_leads(db, member, body.lead_ids)
+    for lead in leads:
+        if lead.status not in ("new", "contacted"):
+            raise AppError(409, "CONFLICT", f"{lead.title} is already with sales")
+        lead.assigned_user_id = body.user_id
+        db.add(FollowUp(
+            organization_id=member.organization_id, customer_id=lead.customer_id, lead_id=lead.id,
+            assigned_user_id=body.user_id, channel_code="voice", scheduled_at=body.call_at,
+            reason=body.instruction or f"Call about {lead.title}", status="scheduled", created_actor_type="user",
+            created_actor_id=member.user_id,
+        ))
+        journey_service.append(
+            db, organization_id=member.organization_id, customer_id=lead.customer_id, lead_id=lead.id,
+            event_type="follow_up_scheduled", summary=f"Call booked for {person['full_name']}",
+            actor_type="user", actor_id=member.user_id, channel_code="voice", visibility="staff",
+        )
+    db.commit()
+    count = len(leads)
+    notification_client.notify(
+        member.organization_id, body.user_id, "task_assigned",
+        f"{count} call{'s' if count > 1 else ''} assigned to you", "lead", leads[0].id,
+    )
+    return {"assigned": count}
 
 
 # Return an individual lead.

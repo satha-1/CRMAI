@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react';
-import { Navigate, useLocation } from 'react-router-dom';
+import { Navigate } from 'react-router-dom';
 import { useAuth } from './AuthProvider';
 import type { Permission } from '@/api/types';
 import { EmptyState } from '@/components/ui';
@@ -7,9 +7,8 @@ import { ShieldOff } from 'lucide-react';
 
 export function RequireAuth({ children }: { children: ReactNode }) {
   const { me, loading } = useAuth();
-  const loc = useLocation();
   if (loading) return <div className="boot">Loading…</div>;
-  if (!me) return <Navigate to="/login" replace state={{ from: loc.pathname }} />;
+  if (!me) return <Navigate to="/login" replace />;
   return <>{children}</>;
 }
 
